@@ -5,8 +5,15 @@ export interface Track {
   album?: string;
   duration: number;
   artwork: string;
-  source: "jiosaavn" | "monochrome";
+  source: "jiosaavn" | "monochrome" | "subsonic";
   quality?: string;
+}
+
+export interface CustomServerConfig {
+  type: "none" | "subsonic" | "hifi";
+  url: string;
+  username?: string;
+  password?: string;
 }
 
 export function unescapeHTML(text: string): string {
@@ -267,6 +274,127 @@ export async function resolveMonochromeStream(trackId: string): Promise<string |
     }
   }
   return null;
+}
+
+export async function searchCustomHiFi(baseUrl: string, query: string, limit = 12): Promise<Track[]> {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  if (!cleanBase.startsWith("http")) return [];
+  try {
+    const res = await fetch(`${cleanBase}/search/?s=${encodeURIComponent(query)}`, {
+      headers: { "User-Agent": "nikAA-web/1.0" }
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const items = data?.data?.items || data?.items || [];
+    if (!Array.isArray(items)) return [];
+    return items.slice(0, limit).map((item: Record<string, unknown>) => {
+      const artistObj = (item.artist as Record<string, unknown>) || (Array.isArray(item.artists) ? (item.artists[0] as Record<string, unknown>) : {});
+      const albumObj = (item.album as Record<string, unknown>) || {};
+      const cover = typeof albumObj.cover === "string"
+        ? `https://resources.tidal.com/images/${albumObj.cover.replace(/-/g, "/")}/640x640.jpg`
+        : "";
+      return {
+        id: `mc:${item.id}`,
+        title: String(item.title || "Unknown"),
+        artist: String(artistObj?.name || "HiFi Artist"),
+        album: typeof albumObj.title === "string" ? albumObj.title : undefined,
+        duration: Number(item.duration) || 210,
+        artwork: cover,
+        source: "monochrome" as const,
+        quality: String(item.audioQuality || "LOSSLESS")
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function resolveCustomHiFiStream(baseUrl: string, trackId: string): Promise<string | null> {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const cleanId = trackId.startsWith("mc:") ? trackId.slice(3) : trackId;
+  if (!cleanBase.startsWith("http")) return null;
+  for (const quality of ["HI_RES_LOSSLESS", "LOSSLESS", "HIGH"]) {
+    try {
+      const res = await fetch(`${cleanBase}/track/?id=${encodeURIComponent(cleanId)}&quality=${quality}`, {
+        headers: { "User-Agent": "nikAA-web/1.0" }
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const direct = data?.data?.manifestMimeType === "application/vnd.tidal.bts" && data?.data?.manifest
+        ? (() => {
+            try {
+              const decoded = JSON.parse(Buffer.from(data.data.manifest, "base64").toString("utf8"));
+              return Array.isArray(decoded.urls) ? decoded.urls[0] : null;
+            } catch {
+              return null;
+            }
+          })()
+        : data?.OriginalTrackUrl || data?.data?.OriginalTrackUrl || data?.url;
+      if (typeof direct === "string" && direct.startsWith("http")) {
+        return direct;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export async function searchSubsonic(cfg: CustomServerConfig, query: string, limit = 15): Promise<Track[]> {
+  const cleanBase = cfg.url.replace(/\/+$/, "");
+  if (!cleanBase.startsWith("http") || !cfg.username || !cfg.password) return [];
+  try {
+    const params = new URLSearchParams({
+      u: cfg.username,
+      p: cfg.password,
+      v: "1.16.1",
+      c: "nikAA",
+      f: "json",
+      query,
+      songCount: String(limit)
+    });
+    const res = await fetch(`${cleanBase}/rest/search3.view?${params.toString()}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const songs = data?.["subsonic-response"]?.searchResult3?.song || [];
+    if (!Array.isArray(songs)) return [];
+    return songs.map((s: Record<string, unknown>) => {
+      const coverId = s.coverArt ? String(s.coverArt) : "";
+      const artParams = new URLSearchParams({
+        u: cfg.username!,
+        p: cfg.password!,
+        v: "1.16.1",
+        c: "nikAA",
+        id: coverId
+      });
+      return {
+        id: `sub:${s.id}`,
+        title: String(s.title || "Unknown"),
+        artist: String(s.artist || "Subsonic Artist"),
+        album: typeof s.album === "string" ? s.album : undefined,
+        duration: Number(s.duration) || 210,
+        artwork: coverId ? `${cleanBase}/rest/getCoverArt.view?${artParams.toString()}` : "",
+        source: "subsonic" as const,
+        quality: String(s.suffix || "FLAC").toUpperCase()
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function resolveSubsonicStream(cfg: CustomServerConfig, trackId: string): string | null {
+  const cleanBase = cfg.url.replace(/\/+$/, "");
+  const cleanId = trackId.startsWith("sub:") ? trackId.slice(4) : trackId;
+  if (!cleanBase.startsWith("http") || !cfg.username || !cfg.password) return null;
+  const params = new URLSearchParams({
+    u: cfg.username,
+    p: cfg.password,
+    v: "1.16.1",
+    c: "nikAA",
+    id: cleanId
+  });
+  return `${cleanBase}/rest/stream.view?${params.toString()}`;
 }
 
 export function deduplicateTracks(tracks: Track[]): Track[] {
