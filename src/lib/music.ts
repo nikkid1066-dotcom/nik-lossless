@@ -9,6 +9,13 @@ export interface Track {
   quality?: string;
 }
 
+export type AudioQualityTier = "atmos" | "max" | "hires" | "cd" | "standard" | "saver";
+
+export interface StreamResolution {
+  url: string;
+  qualityLabel: string;
+}
+
 export interface CustomServerConfig {
   type: "none" | "subsonic" | "hifi";
   url: string;
@@ -130,7 +137,10 @@ function desBlockDecrypt(block: Uint8Array, subkeys: number[][]): Uint8Array {
   return bitsToBytes(permute(r.concat(l), DES_FP));
 }
 
-export function decryptJioSaavnURL(encryptedBase64: string, is320: boolean): string | null {
+export function decryptJioSaavnURL(
+  encryptedBase64: string,
+  tier: "320" | "160" | "96"
+): string | null {
   try {
     const raw = Buffer.from(encryptedBase64, "base64");
     if (raw.length === 0 || raw.length % 8 !== 0) return null;
@@ -142,7 +152,8 @@ export function decryptJioSaavnURL(encryptedBase64: string, is320: boolean): str
     const pad = out[out.length - 1];
     const unpadded = pad >= 1 && pad <= 8 ? out.subarray(0, out.length - pad) : out;
     const decrypted = Buffer.from(unpadded).toString("utf8");
-    return decrypted.replace("_96.mp4", is320 ? "_320.mp4" : "_160.mp4");
+    const suffix = tier === "320" ? "_320.mp4" : tier === "160" ? "_160.mp4" : "_96.mp4";
+    return decrypted.replace("_96.mp4", suffix);
   } catch {
     return null;
   }
@@ -175,7 +186,10 @@ export async function searchJioSaavn(query: string, limit = 15): Promise<Track[]
   }
 }
 
-export async function resolveJioSaavnStream(songId: string): Promise<string | null> {
+export async function resolveJioSaavnStream(
+  songId: string,
+  quality: AudioQualityTier = "max"
+): Promise<StreamResolution | null> {
   const cleanId = songId.startsWith("js:") ? songId.slice(3) : songId;
   try {
     const url = `https://www.jiosaavn.com/api.php?__call=song.getDetails&_format=json&_marker=0&cc=in&pids=${encodeURIComponent(cleanId)}`;
@@ -189,10 +203,20 @@ export async function resolveJioSaavnStream(songId: string): Promise<string | nu
 
     if (song.encrypted_media_url) {
       const is320 = song["320kbps"] === "true" || song["320kbps"] === true;
-      const decrypted = decryptJioSaavnURL(song.encrypted_media_url, is320);
-      if (decrypted) return decrypted;
+      const tier: "320" | "160" | "96" =
+        quality === "saver" ? "96" : is320 ? "320" : "160";
+      const decrypted = decryptJioSaavnURL(song.encrypted_media_url, tier);
+      if (decrypted) {
+        return {
+          url: decrypted,
+          qualityLabel: tier === "96" ? "96kbps" : tier === "320" ? "320kbps" : "160kbps"
+        };
+      }
     }
-    return song.media_preview_url || null;
+    if (song.media_preview_url) {
+      return { url: song.media_preview_url, qualityLabel: "96kbps" };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -309,13 +333,33 @@ export async function searchCustomHiFi(baseUrl: string, query: string, limit = 1
   }
 }
 
-export async function resolveCustomHiFiStream(baseUrl: string, trackId: string): Promise<string | null> {
+export async function resolveCustomHiFiStream(
+  baseUrl: string,
+  trackId: string,
+  quality: AudioQualityTier = "max"
+): Promise<StreamResolution | null> {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const cleanId = trackId.startsWith("mc:") ? trackId.slice(3) : trackId;
   if (!cleanBase.startsWith("http")) return null;
-  for (const quality of ["HI_RES_LOSSLESS", "LOSSLESS", "HIGH"]) {
+  const order: { apiQ: string; label: string }[] =
+    quality === "saver"
+      ? [{ apiQ: "LOW", label: "96kbps" }]
+      : quality === "standard"
+        ? [{ apiQ: "HIGH", label: "320kbps" }]
+        : quality === "cd"
+          ? [
+              { apiQ: "LOSSLESS", label: "16/44.1kHz" },
+              { apiQ: "HIGH", label: "320kbps" }
+            ]
+          : [
+              { apiQ: "HI_RES_LOSSLESS", label: quality === "hires" ? "24/96kHz" : "24/192kHz" },
+              { apiQ: "LOSSLESS", label: "16/44.1kHz" },
+              { apiQ: "HIGH", label: "320kbps" }
+            ];
+
+  for (const item of order) {
     try {
-      const res = await fetch(`${cleanBase}/track/?id=${encodeURIComponent(cleanId)}&quality=${quality}`, {
+      const res = await fetch(`${cleanBase}/track/?id=${encodeURIComponent(cleanId)}&quality=${item.apiQ}`, {
         headers: { "User-Agent": "nikAA-web/1.0" }
       });
       if (!res.ok) continue;
@@ -331,7 +375,7 @@ export async function resolveCustomHiFiStream(baseUrl: string, trackId: string):
           })()
         : data?.OriginalTrackUrl || data?.data?.OriginalTrackUrl || data?.url;
       if (typeof direct === "string" && direct.startsWith("http")) {
-        return direct;
+        return { url: direct, qualityLabel: item.label };
       }
     } catch {
       continue;
@@ -383,7 +427,11 @@ export async function searchSubsonic(cfg: CustomServerConfig, query: string, lim
   }
 }
 
-export function resolveSubsonicStream(cfg: CustomServerConfig, trackId: string): string | null {
+export function resolveSubsonicStream(
+  cfg: CustomServerConfig,
+  trackId: string,
+  quality: AudioQualityTier = "max"
+): StreamResolution | null {
   const cleanBase = cfg.url.replace(/\/+$/, "");
   const cleanId = trackId.startsWith("sub:") ? trackId.slice(4) : trackId;
   if (!cleanBase.startsWith("http") || !cfg.username || !cfg.password) return null;
@@ -394,7 +442,21 @@ export function resolveSubsonicStream(cfg: CustomServerConfig, trackId: string):
     c: "nikAA",
     id: cleanId
   });
-  return `${cleanBase}/rest/stream.view?${params.toString()}`;
+  let label = "16/44.1kHz";
+  if (quality === "saver") {
+    params.set("maxBitRate", "96");
+    label = "96kbps";
+  } else if (quality === "standard") {
+    params.set("maxBitRate", "320");
+    label = "320kbps";
+  } else {
+    params.set("format", "raw");
+    label = quality === "max" ? "24/192kHz" : quality === "hires" ? "24/96kHz" : "16/44.1kHz";
+  }
+  return {
+    url: `${cleanBase}/rest/stream.view?${params.toString()}`,
+    qualityLabel: label
+  };
 }
 
 // Neva (YouTube Music InnerTube: WEB_REMIX search + VISIONOS / ANDROID_VR player)

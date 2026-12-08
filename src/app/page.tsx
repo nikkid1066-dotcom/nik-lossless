@@ -57,6 +57,59 @@ const MOOD_PRESETS = [
 
 const MOOD_CHIPS = ["Energize", "Chill", "Focus", "Workout", "Late Night", "Party"];
 
+type AudioQualityTier = "atmos" | "max" | "hires" | "cd" | "standard" | "saver";
+
+const QUALITY_TIERS: {
+  id: AudioQualityTier;
+  title: string;
+  badge: string;
+  subtitle: string;
+  shortLabel: string;
+}[] = [
+  {
+    id: "atmos",
+    title: "Dolby Atmos",
+    badge: "ATMOS",
+    subtitle: "Spatial Immersive Audio • Master Audio",
+    shortLabel: "ATMOS"
+  },
+  {
+    id: "max",
+    title: "Max Quality",
+    badge: "24-BIT / 192k",
+    subtitle: "Up to 24-bit / 192 kHz • Lossless Studio FLAC",
+    shortLabel: "24/192kHz"
+  },
+  {
+    id: "hires",
+    title: "Hi-Res Audio",
+    badge: "24-BIT / 96k",
+    subtitle: "24-bit / 96 kHz • Lossless Studio FLAC",
+    shortLabel: "24/96kHz"
+  },
+  {
+    id: "cd",
+    title: "CD Lossless",
+    badge: "16-BIT / 44.1k",
+    subtitle: "16-bit / 44.1 kHz • Lossless CD FLAC",
+    shortLabel: "16/44.1kHz"
+  },
+  {
+    id: "standard",
+    title: "Standard Quality",
+    badge: "320 kbps",
+    subtitle: "320 kbps • MP3 / AAC",
+    shortLabel: "320kbps"
+  },
+  {
+    id: "saver",
+    title: "Data Saver",
+    badge: "96 kbps",
+    subtitle: "96 kbps • High Efficiency AAC",
+    shortLabel: "96kbps"
+  }
+];
+
 const EQ_BANDS = ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"];
 const EQ_PRESETS: Record<string, number[]> = {
   Flat: Array(15).fill(0),
@@ -112,6 +165,9 @@ export default function NikListenPage() {
 
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [nowPlayingPanel, setNowPlayingPanel] = useState<"art" | "lyrics" | "queue" | "eq">("art");
+  const [qualitySheetOpen, setQualitySheetOpen] = useState(false);
+  const [streamingQuality, setStreamingQuality] = useState<AudioQualityTier>("max");
+  const [activeQualityLabel, setActiveQualityLabel] = useState("24/192kHz");
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [eqPreset, setEqPreset] = useState("Flat");
@@ -140,6 +196,7 @@ export default function NikListenPage() {
       const savedLiked = localStorage.getItem("nikaa.liked");
       const savedRecent = localStorage.getItem("nikaa.recent");
       const savedServer = localStorage.getItem("nikaa.customServer");
+      const savedQuality = localStorage.getItem("nikaa.quality") as AudioQualityTier | null;
       if (savedBg) {
         setBgColor(savedBg);
         setHexInput(savedBg);
@@ -150,6 +207,7 @@ export default function NikListenPage() {
       if (savedLiked) setLikedTracks(JSON.parse(savedLiked));
       if (savedRecent) setRecentTracks(JSON.parse(savedRecent));
       if (savedServer) setCustomServer(JSON.parse(savedServer));
+      if (savedQuality) setStreamingQuality(savedQuality);
     } catch {
       // ignore storage errors
     }
@@ -233,7 +291,7 @@ export default function NikListenPage() {
     }
   }
 
-  async function playTrack(track: Track, list?: Track[]) {
+  async function playTrack(track: Track, list?: Track[], qualityOverride?: AudioQualityTier) {
     if (list && list.length > 0) {
       setQueue(list);
       const idx = list.findIndex((t) => t.id === track.id);
@@ -242,6 +300,10 @@ export default function NikListenPage() {
       setQueue((prev) => [track, ...prev]);
       setCurrentIndex(0);
     }
+
+    const qTier = qualityOverride ?? streamingQuality;
+    const tierObj = QUALITY_TIERS.find((t) => t.id === qTier);
+    setActiveQualityLabel(tierObj?.shortLabel || "320kbps");
 
     setCurrentTrack(track);
     setDuration(track.duration);
@@ -269,7 +331,7 @@ export default function NikListenPage() {
 
     try {
       const res = await fetch(
-        `/api/stream?id=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}${buildServerParams()}`
+        `/api/stream?id=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&quality=${qTier}${buildServerParams()}`
       );
       const data = await res.json();
       if (!res.ok || !data.url) {
@@ -277,6 +339,10 @@ export default function NikListenPage() {
         setIsPlaying(false);
         setErrorMsg(`Could not load stream for ${track.title}`);
         return;
+      }
+
+      if (data.qualityLabel) {
+        setActiveQualityLabel(data.qualityLabel);
       }
 
       if (audioRef.current) {
@@ -1378,47 +1444,119 @@ export default function NikListenPage() {
               </div>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 12px" }}>
-              <button
-                onClick={() => setIsShuffle(!isShuffle)}
-                style={{ background: "transparent", border: "none", color: isShuffle ? accentColor : secondaryText, cursor: "pointer" }}
-              >
-                <Shuffle size={20} />
-              </button>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
               <button
                 onClick={playPrev}
-                style={{ background: "transparent", border: "none", color: primaryText, cursor: "pointer" }}
+                style={{
+                  ...glassStyle,
+                  width: 54,
+                  height: 54,
+                  borderRadius: "50%",
+                  color: primaryText,
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer"
+                }}
               >
-                <SkipBack size={28} />
+                <SkipBack size={22} />
               </button>
               <button
                 onClick={togglePlayPause}
                 style={{
-                  width: 68,
-                  height: 68,
-                  borderRadius: "50%",
+                  flex: 1,
+                  height: 60,
+                  borderRadius: 999,
                   border: "none",
-                  background: accentColor,
-                  color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
-                  display: "grid",
-                  placeItems: "center",
+                  background: "rgba(255,255,255,0.16)",
+                  color: primaryText,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                  fontSize: 17,
+                  fontWeight: 700,
                   cursor: "pointer",
-                  boxShadow: `0 10px 30px ${accentColor}66`
+                  boxShadow: `0 10px 30px ${accentColor}44`
                 }}
               >
-                {isPlaying ? <Pause size={28} /> : <Play size={28} />}
+                {isPlaying ? <Pause size={22} /> : <Play size={22} />}
+                <span>{isPlaying ? "Pause" : "Play"}</span>
               </button>
               <button
                 onClick={playNext}
-                style={{ background: "transparent", border: "none", color: primaryText, cursor: "pointer" }}
+                style={{
+                  ...glassStyle,
+                  width: 54,
+                  height: 54,
+                  borderRadius: "50%",
+                  color: primaryText,
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer"
+                }}
               >
-                <SkipForward size={28} />
+                <SkipForward size={22} />
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr 1fr", gap: 10, alignItems: "center" }}>
+              <button
+                onClick={() => setIsShuffle(!isShuffle)}
+                style={{
+                  ...glassStyle,
+                  height: 44,
+                  borderRadius: 999,
+                  color: isShuffle ? accentColor : primaryText,
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer"
+                }}
+              >
+                <Shuffle size={18} />
+              </button>
+              <button
+                onClick={() => setQualitySheetOpen(true)}
+                style={{
+                  ...glassStyle,
+                  height: 44,
+                  borderRadius: 999,
+                  color: primaryText,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: "pointer"
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 800,
+                    padding: "2px 5px",
+                    borderRadius: 4,
+                    background: primaryText,
+                    color: bgColor
+                  }}
+                >
+                  HQ
+                </span>
+                <span>{activeQualityLabel}</span>
               </button>
               <button
                 onClick={() => setRepeatMode(repeatMode === "off" ? "all" : repeatMode === "all" ? "one" : "off")}
-                style={{ background: "transparent", border: "none", color: repeatMode === "off" ? secondaryText : accentColor, cursor: "pointer" }}
+                style={{
+                  ...glassStyle,
+                  height: 44,
+                  borderRadius: 999,
+                  color: repeatMode === "off" ? primaryText : accentColor,
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer"
+                }}
               >
-                {repeatMode === "one" ? <Repeat1 size={20} /> : <Repeat size={20} />}
+                {repeatMode === "one" ? <Repeat1 size={18} /> : <Repeat size={18} />}
               </button>
             </div>
 
@@ -1452,6 +1590,149 @@ export default function NikListenPage() {
                   {label}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LastWave-style Streaming Quality Sheet */}
+      {qualitySheetOpen && (
+        <div
+          onClick={() => setQualitySheetOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 70,
+            background: "rgba(0,0,0,0.68)",
+            backdropFilter: "blur(10px)",
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center",
+            padding: 12
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              ...glassStyle,
+              background: isLight ? "#F5F5F7" : "#151418",
+              borderRadius: 28,
+              width: "100%",
+              maxWidth: 460,
+              maxHeight: "88vh",
+              overflowY: "auto",
+              padding: "18px 18px 24px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  background: `${accentColor}26`,
+                  color: accentColor,
+                  display: "grid",
+                  placeItems: "center",
+                  fontWeight: 800,
+                  fontSize: 13
+                }}
+              >
+                HQ
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 20, fontWeight: 800 }}>Streaming Quality</div>
+                <div style={{ fontSize: 12, color: secondaryText }}>
+                  Select preferred audio resolution &amp; bit depth
+                </div>
+              </div>
+              <button
+                onClick={() => setQualitySheetOpen(false)}
+                style={{ background: "transparent", border: "none", color: secondaryText, cursor: "pointer" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: secondaryText }}>
+              Lossless streams provide bit-exact studio quality (FLAC/MP3). If your chosen quality is unavailable,
+              nikAA automatically streams the highest available tier above/below it.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {QUALITY_TIERS.map((tier) => {
+                const selected = streamingQuality === tier.id;
+                return (
+                  <button
+                    key={tier.id}
+                    onClick={() => {
+                      setStreamingQuality(tier.id);
+                      try {
+                        localStorage.setItem("nikaa.quality", tier.id);
+                      } catch {}
+                      setQualitySheetOpen(false);
+                      if (currentTrack) {
+                        playTrack(currentTrack, queue, tier.id);
+                      }
+                    }}
+                    style={{
+                      textAlign: "left",
+                      padding: "14px 16px",
+                      borderRadius: 18,
+                      border: selected ? `1.5px solid ${accentColor}` : "1px solid rgba(255,255,255,0.08)",
+                      background: selected ? `${accentColor}24` : "rgba(255,255,255,0.05)",
+                      color: primaryText,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      cursor: "pointer"
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontWeight: 700, fontSize: 16 }}>{tier.title}</span>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: "2px 7px",
+                            borderRadius: 6,
+                            background: "rgba(255,255,255,0.12)",
+                            color: primaryText
+                          }}
+                        >
+                          {tier.badge}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: secondaryText, marginTop: 4 }}>
+                        {tier.subtitle}
+                      </div>
+                    </div>
+                    {selected && (
+                      <div
+                        style={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: "50%",
+                          background: accentColor,
+                          color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
+                          display: "grid",
+                          placeItems: "center",
+                          fontWeight: 800,
+                          fontSize: 13,
+                          flexShrink: 0
+                        }}
+                      >
+                        ✓
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  AudioQualityTier,
   CustomServerConfig,
+  StreamResolution,
   resolveCustomHiFiStream,
   resolveJioSaavnStream,
   resolveMonochromeStream,
@@ -14,6 +16,7 @@ export async function GET(req: NextRequest) {
   const id = sp.get("id")?.trim() || "";
   const title = sp.get("title")?.trim() || "";
   const artist = sp.get("artist")?.trim() || "";
+  const quality = (sp.get("quality") || "max") as AudioQualityTier;
   const customType = (sp.get("customType") || "none") as CustomServerConfig["type"];
   const customUrl = sp.get("customUrl")?.trim() || "";
   const customUser = sp.get("customUser")?.trim() || "";
@@ -23,41 +26,47 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing track id" }, { status: 400 });
   }
 
-  let streamUrl: string | null = null;
+  let resolved: StreamResolution | null = null;
 
   if (id.startsWith("sub:")) {
-    streamUrl = resolveSubsonicStream(
+    resolved = resolveSubsonicStream(
       { type: customType, url: customUrl, username: customUser, password: customPass },
-      id
+      id,
+      quality
     );
   } else if (id.startsWith("nv:")) {
-    streamUrl = await resolveNevaStream(id);
-    if (!streamUrl && title) {
+    const nevaUrl = await resolveNevaStream(id);
+    if (nevaUrl) {
+      resolved = { url: nevaUrl, qualityLabel: quality === "saver" ? "96kbps" : "256kbps AAC" };
+    } else if (title) {
       const fallbackMatches = await searchJioSaavn(`${title} ${artist}`, 2);
       if (fallbackMatches[0]) {
-        streamUrl = await resolveJioSaavnStream(fallbackMatches[0].id);
+        resolved = await resolveJioSaavnStream(fallbackMatches[0].id, quality);
       }
     }
   } else if (id.startsWith("mc:")) {
     if (customType === "hifi" && customUrl) {
-      streamUrl = await resolveCustomHiFiStream(customUrl, id);
+      resolved = await resolveCustomHiFiStream(customUrl, id, quality);
     }
-    if (!streamUrl) {
-      streamUrl = await resolveMonochromeStream(id);
+    if (!resolved) {
+      const mcUrl = await resolveMonochromeStream(id);
+      if (mcUrl) {
+        resolved = { url: mcUrl, qualityLabel: "16/44.1kHz" };
+      }
     }
-    if (!streamUrl && title) {
+    if (!resolved && title) {
       const fallbackMatches = await searchJioSaavn(`${title} ${artist}`, 2);
       if (fallbackMatches[0]) {
-        streamUrl = await resolveJioSaavnStream(fallbackMatches[0].id);
+        resolved = await resolveJioSaavnStream(fallbackMatches[0].id, quality);
       }
     }
   } else {
-    streamUrl = await resolveJioSaavnStream(id);
+    resolved = await resolveJioSaavnStream(id, quality);
   }
 
-  if (!streamUrl) {
+  if (!resolved) {
     return NextResponse.json({ error: "Stream unavailable" }, { status: 404 });
   }
 
-  return NextResponse.json({ url: streamUrl });
+  return NextResponse.json(resolved);
 }
