@@ -28,15 +28,7 @@ interface Track {
   album?: string;
   duration: number;
   artwork: string;
-  source: "jiosaavn" | "monochrome" | "subsonic" | "neva";
   quality?: string;
-}
-
-interface CustomServer {
-  type: "none" | "subsonic" | "hifi";
-  url: string;
-  username: string;
-  password: string;
 }
 
 interface LyricLine {
@@ -145,7 +137,6 @@ export default function NikListenPage() {
   const [loadingFeed, setLoadingFeed] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchSource, setSearchSource] = useState<"all" | "jiosaavn" | "neva" | "monochrome" | "subsonic">("all");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
 
@@ -179,13 +170,6 @@ export default function NikListenPage() {
   const [glowIntensity, setGlowIntensity] = useState(0.45);
   const [glassOpacity, setGlassOpacity] = useState(0.14);
   const [hexInput, setHexInput] = useState("#09090D");
-  const [customServer, setCustomServer] = useState<CustomServer>({
-    type: "none",
-    url: "",
-    username: "",
-    password: ""
-  });
-  const [serverSavedMsg, setServerSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -195,7 +179,6 @@ export default function NikListenPage() {
       const savedGlass = localStorage.getItem("nikaa.glass");
       const savedLiked = localStorage.getItem("nikaa.liked");
       const savedRecent = localStorage.getItem("nikaa.recent");
-      const savedServer = localStorage.getItem("nikaa.customServer");
       const savedQuality = localStorage.getItem("nikaa.quality") as AudioQualityTier | null;
       if (savedBg) {
         setBgColor(savedBg);
@@ -206,7 +189,6 @@ export default function NikListenPage() {
       if (savedGlass) setGlassOpacity(Number(savedGlass));
       if (savedLiked) setLikedTracks(JSON.parse(savedLiked));
       if (savedRecent) setRecentTracks(JSON.parse(savedRecent));
-      if (savedServer) setCustomServer(JSON.parse(savedServer));
       if (savedQuality) setStreamingQuality(savedQuality);
     } catch {
       // ignore storage errors
@@ -241,24 +223,12 @@ export default function NikListenPage() {
     loadMoodFeed(selectedMoodChip);
   }, [selectedMoodChip]);
 
-  function buildServerParams(): string {
-    if (customServer.type === "none" || !customServer.url.trim()) return "";
-    const p = new URLSearchParams({
-      customType: customServer.type,
-      customUrl: customServer.url.trim(),
-      customUser: customServer.username.trim(),
-      customPass: customServer.password
-    });
-    return `&${p.toString()}`;
-  }
-
   async function loadMoodFeed(mood: string) {
     setLoadingFeed(true);
     try {
-      const extra = buildServerParams();
       const [picksRes, trendRes] = await Promise.all([
-        fetch(`/api/search?q=${encodeURIComponent(`${mood} hits`)}${extra}`),
-        fetch(`/api/search?q=${encodeURIComponent(`top ${mood} songs 2026`)}${extra}`)
+        fetch(`/api/search?q=${encodeURIComponent(`${mood} hits`)}`),
+        fetch(`/api/search?q=${encodeURIComponent(`top ${mood} songs 2026`)}`)
       ]);
       const picksData = await picksRes.json();
       const trendData = await trendRes.json();
@@ -282,7 +252,7 @@ export default function NikListenPage() {
     setSearching(true);
     try {
       const res = await fetch(
-        `/api/search?q=${encodeURIComponent(searchQuery)}&source=${searchSource}${buildServerParams()}`
+        `/api/search?q=${encodeURIComponent(searchQuery)}`
       );
       const data = await res.json();
       setSearchResults(data.tracks || []);
@@ -331,7 +301,7 @@ export default function NikListenPage() {
 
     try {
       const res = await fetch(
-        `/api/stream?id=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&quality=${qTier}${buildServerParams()}`
+        `/api/stream?id=${encodeURIComponent(track.id)}&quality=${qTier}`
       );
       const data = await res.json();
       if (!res.ok || !data.url) {
@@ -506,7 +476,7 @@ export default function NikListenPage() {
         >
           <div>
             <div style={{ fontSize: 13, color: secondaryText, fontWeight: 500 }}>
-              nik listen • Liquid Glass &amp; Monochrome HiFi
+              nik listen • LastWave Liquid Glass
             </div>
             <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: -0.6 }}>
               nikAA
@@ -720,7 +690,7 @@ export default function NikListenPage() {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search songs, artists, albums (JioSaavn + Monochrome HiFi)..."
+                placeholder="Search songs, artists, albums..."
                 style={{
                   flex: 1,
                   background: "transparent",
@@ -746,39 +716,6 @@ export default function NikListenPage() {
               </button>
             </form>
 
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {(["all", "jiosaavn", "neva", "monochrome", "subsonic"] as const).map((src) => {
-                const active = searchSource === src;
-                return (
-                  <button
-                    key={src}
-                    onClick={() => setSearchSource(src)}
-                    style={{
-                      padding: "7px 14px",
-                      borderRadius: 999,
-                      border: active ? "none" : glassStyle.border,
-                      background: active ? accentColor : glassStyle.background,
-                      color: active ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      textTransform: "capitalize",
-                      cursor: "pointer"
-                    }}
-                  >
-                    {src === "all"
-                      ? "All Sources"
-                      : src === "neva"
-                        ? "Neva YT"
-                        : src === "monochrome"
-                          ? "Monochrome HiFi"
-                          : src === "subsonic"
-                            ? "Subsonic FLAC"
-                            : "JioSaavn 320k"}
-                  </button>
-                );
-              })}
-            </div>
-
             {searching ? (
               <div style={{ padding: 40, textAlign: "center", color: secondaryText }}>Searching...</div>
             ) : searchResults.length > 0 ? (
@@ -799,7 +736,7 @@ export default function NikListenPage() {
               </div>
             ) : (
               <div style={{ ...glassStyle, borderRadius: 24, padding: 30, textAlign: "center", color: secondaryText }}>
-                Search any track to stream from JioSaavn 320kbps or Monochrome HiFi.
+                Search any track to stream on nikAA.
               </div>
             )}
           </div>
@@ -837,121 +774,10 @@ export default function NikListenPage() {
         {tab === "mood" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <div>
-              <h2 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Mood &amp; HiFi Studio</h2>
+              <h2 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Mood Studio</h2>
               <p style={{ margin: "4px 0 0", color: secondaryText, fontSize: 14 }}>
-                Customize your background color and connect a HiFi / Subsonic FLAC server.
+                Change nikAA&apos;s background color to any color as per your mood.
               </p>
-            </div>
-
-            {/* Custom HiFi / Subsonic Server */}
-            <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>Custom HiFi / Subsonic Server</div>
-                <div style={{ fontSize: 12, color: secondaryText }}>
-                  Optional: connect Navidrome, octo-fiesta, or a self-hosted Monochrome HiFi API for true FLAC.
-                </div>
-              </div>
-
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {(
-                  [
-                    { id: "none", label: "Default (320k)" },
-                    { id: "hifi", label: "HiFi API URL" },
-                    { id: "subsonic", label: "Subsonic / Navidrome" }
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => setCustomServer((prev) => ({ ...prev, type: opt.id }))}
-                    style={{
-                      padding: "7px 12px",
-                      borderRadius: 999,
-                      border: customServer.type === opt.id ? "none" : glassStyle.border,
-                      background: customServer.type === opt.id ? accentColor : "rgba(255,255,255,0.06)",
-                      color: customServer.type === opt.id ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: "pointer"
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              {customServer.type !== "none" && (
-                <>
-                  <input
-                    value={customServer.url}
-                    onChange={(e) => setCustomServer((prev) => ({ ...prev, url: e.target.value }))}
-                    placeholder={customServer.type === "subsonic" ? "https://your-navidrome.example.com" : "https://your-hifi-api.example.com"}
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: 12,
-                      border: glassStyle.border,
-                      background: "rgba(255,255,255,0.06)",
-                      color: primaryText,
-                      fontSize: 13
-                    }}
-                  />
-                  {customServer.type === "subsonic" && (
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <input
-                        value={customServer.username}
-                        onChange={(e) => setCustomServer((prev) => ({ ...prev, username: e.target.value }))}
-                        placeholder="Username"
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: 12,
-                          border: glassStyle.border,
-                          background: "rgba(255,255,255,0.06)",
-                          color: primaryText,
-                          fontSize: 13
-                        }}
-                      />
-                      <input
-                        type="password"
-                        value={customServer.password}
-                        onChange={(e) => setCustomServer((prev) => ({ ...prev, password: e.target.value }))}
-                        placeholder="Password"
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: 12,
-                          border: glassStyle.border,
-                          background: "rgba(255,255,255,0.06)",
-                          color: primaryText,
-                          fontSize: 13
-                        }}
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <button
-                  onClick={() => {
-                    try {
-                      localStorage.setItem("nikaa.customServer", JSON.stringify(customServer));
-                      setServerSavedMsg("Saved! Searches will now use your server.");
-                      setTimeout(() => setServerSavedMsg(null), 3000);
-                    } catch {}
-                  }}
-                  style={{
-                    padding: "9px 16px",
-                    borderRadius: 12,
-                    border: "none",
-                    background: accentColor,
-                    color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    cursor: "pointer"
-                  }}
-                >
-                  Save Server
-                </button>
-                {serverSavedMsg && <span style={{ fontSize: 12, color: accentColor }}>{serverSavedMsg}</span>}
-              </div>
             </div>
 
             <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -1163,7 +989,7 @@ export default function NikListenPage() {
                     textOverflow: "ellipsis"
                   }}
                 >
-                  {currentTrack.artist} • {currentTrack.quality || currentTrack.source}
+                  {currentTrack.artist} • {activeQualityLabel}
                 </div>
               </div>
               <button
@@ -1283,7 +1109,7 @@ export default function NikListenPage() {
               <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.4, color: secondaryText }}>
                 PLAYING ON nikAA
               </div>
-              <div style={{ fontSize: 12, color: accentColor }}>{currentTrack.quality || currentTrack.source}</div>
+              <div style={{ fontSize: 12, color: accentColor }}>{activeQualityLabel}</div>
             </div>
             <button
               onClick={() => {
@@ -1805,7 +1631,7 @@ function TrackRow({
             textOverflow: "ellipsis"
           }}
         >
-          {track.artist} • {formatTime(track.duration)} • {track.source === "monochrome" ? "HiFi" : "320k"}
+          {track.artist} • {formatTime(track.duration)}
         </div>
       </div>
       <button
