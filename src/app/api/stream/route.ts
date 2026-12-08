@@ -4,6 +4,7 @@ import {
   resolveCustomHiFiStream,
   resolveJioSaavnStream,
   resolveMonochromeStream,
+  resolveNevaStream,
   resolveSubsonicStream,
   searchJioSaavn
 } from "@/lib/music";
@@ -29,6 +30,14 @@ export async function GET(req: NextRequest) {
       { type: customType, url: customUrl, username: customUser, password: customPass },
       id
     );
+  } else if (id.startsWith("nv:")) {
+    streamUrl = await resolveNevaStream(id);
+    if (!streamUrl && title) {
+      const fallbackMatches = await searchJioSaavn(`${title} ${artist}`, 2);
+      if (fallbackMatches[0]) {
+        streamUrl = await resolveJioSaavnStream(fallbackMatches[0].id);
+      }
+    }
   } else if (id.startsWith("mc:")) {
     if (customType === "hifi" && customUrl) {
       streamUrl = await resolveCustomHiFiStream(customUrl, id);

@@ -28,7 +28,7 @@ interface Track {
   album?: string;
   duration: number;
   artwork: string;
-  source: "jiosaavn" | "monochrome" | "subsonic";
+  source: "jiosaavn" | "monochrome" | "subsonic" | "neva";
   quality?: string;
 }
 
@@ -92,7 +92,7 @@ export default function NikListenPage() {
   const [loadingFeed, setLoadingFeed] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchSource, setSearchSource] = useState<"all" | "jiosaavn" | "monochrome">("all");
+  const [searchSource, setSearchSource] = useState<"all" | "jiosaavn" | "neva" | "monochrome" | "subsonic">("all");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
 
@@ -680,8 +680,8 @@ export default function NikListenPage() {
               </button>
             </form>
 
-            <div style={{ display: "flex", gap: 8 }}>
-              {(["all", "jiosaavn", "monochrome"] as const).map((src) => {
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {(["all", "jiosaavn", "neva", "monochrome", "subsonic"] as const).map((src) => {
                 const active = searchSource === src;
                 return (
                   <button
@@ -699,7 +699,15 @@ export default function NikListenPage() {
                       cursor: "pointer"
                     }}
                   >
-                    {src === "all" ? "All Sources" : src === "monochrome" ? "Monochrome HiFi" : "JioSaavn 320k"}
+                    {src === "all"
+                      ? "All Sources"
+                      : src === "neva"
+                        ? "Neva YT"
+                        : src === "monochrome"
+                          ? "Monochrome HiFi"
+                          : src === "subsonic"
+                            ? "Subsonic FLAC"
+                            : "JioSaavn 320k"}
                   </button>
                 );
               })}
@@ -763,10 +771,121 @@ export default function NikListenPage() {
         {tab === "mood" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <div>
-              <h2 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Mood Studio</h2>
+              <h2 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Mood &amp; HiFi Studio</h2>
               <p style={{ margin: "4px 0 0", color: secondaryText, fontSize: 14 }}>
-                Change nikAA&apos;s background color to any color as per your mood.
+                Customize your background color and connect a HiFi / Subsonic FLAC server.
               </p>
+            </div>
+
+            {/* Custom HiFi / Subsonic Server */}
+            <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 16 }}>Custom HiFi / Subsonic Server</div>
+                <div style={{ fontSize: 12, color: secondaryText }}>
+                  Optional: connect Navidrome, octo-fiesta, or a self-hosted Monochrome HiFi API for true FLAC.
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {(
+                  [
+                    { id: "none", label: "Default (320k)" },
+                    { id: "hifi", label: "HiFi API URL" },
+                    { id: "subsonic", label: "Subsonic / Navidrome" }
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => setCustomServer((prev) => ({ ...prev, type: opt.id }))}
+                    style={{
+                      padding: "7px 12px",
+                      borderRadius: 999,
+                      border: customServer.type === opt.id ? "none" : glassStyle.border,
+                      background: customServer.type === opt.id ? accentColor : "rgba(255,255,255,0.06)",
+                      color: customServer.type === opt.id ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer"
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {customServer.type !== "none" && (
+                <>
+                  <input
+                    value={customServer.url}
+                    onChange={(e) => setCustomServer((prev) => ({ ...prev, url: e.target.value }))}
+                    placeholder={customServer.type === "subsonic" ? "https://your-navidrome.example.com" : "https://your-hifi-api.example.com"}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: glassStyle.border,
+                      background: "rgba(255,255,255,0.06)",
+                      color: primaryText,
+                      fontSize: 13
+                    }}
+                  />
+                  {customServer.type === "subsonic" && (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <input
+                        value={customServer.username}
+                        onChange={(e) => setCustomServer((prev) => ({ ...prev, username: e.target.value }))}
+                        placeholder="Username"
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: 12,
+                          border: glassStyle.border,
+                          background: "rgba(255,255,255,0.06)",
+                          color: primaryText,
+                          fontSize: 13
+                        }}
+                      />
+                      <input
+                        type="password"
+                        value={customServer.password}
+                        onChange={(e) => setCustomServer((prev) => ({ ...prev, password: e.target.value }))}
+                        placeholder="Password"
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: 12,
+                          border: glassStyle.border,
+                          background: "rgba(255,255,255,0.06)",
+                          color: primaryText,
+                          fontSize: 13
+                        }}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button
+                  onClick={() => {
+                    try {
+                      localStorage.setItem("nikaa.customServer", JSON.stringify(customServer));
+                      setServerSavedMsg("Saved! Searches will now use your server.");
+                      setTimeout(() => setServerSavedMsg(null), 3000);
+                    } catch {}
+                  }}
+                  style={{
+                    padding: "9px 16px",
+                    borderRadius: 12,
+                    border: "none",
+                    background: accentColor,
+                    color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    cursor: "pointer"
+                  }}
+                >
+                  Save Server
+                </button>
+                {serverSavedMsg && <span style={{ fontSize: 12, color: accentColor }}>{serverSavedMsg}</span>}
+              </div>
             </div>
 
             <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -899,117 +1018,6 @@ export default function NikListenPage() {
                   onChange={(e) => setGlassOpacity(Number(e.target.value))}
                 />
               </label>
-            </div>
-
-            {/* Custom HiFi / Subsonic Server */}
-            <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>Custom HiFi / Subsonic Server</div>
-                <div style={{ fontSize: 12, color: secondaryText }}>
-                  Optional: connect Navidrome, octo-fiesta, or a self-hosted Monochrome HiFi API for true FLAC.
-                </div>
-              </div>
-
-              <div style={{ display: "flex", gap: 8 }}>
-                {(
-                  [
-                    { id: "none", label: "Default (320k)" },
-                    { id: "hifi", label: "HiFi API URL" },
-                    { id: "subsonic", label: "Subsonic / Navidrome" }
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => setCustomServer((prev) => ({ ...prev, type: opt.id }))}
-                    style={{
-                      padding: "7px 12px",
-                      borderRadius: 999,
-                      border: customServer.type === opt.id ? "none" : glassStyle.border,
-                      background: customServer.type === opt.id ? accentColor : "rgba(255,255,255,0.06)",
-                      color: customServer.type === opt.id ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: "pointer"
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              {customServer.type !== "none" && (
-                <>
-                  <input
-                    value={customServer.url}
-                    onChange={(e) => setCustomServer((prev) => ({ ...prev, url: e.target.value }))}
-                    placeholder={customServer.type === "subsonic" ? "https://your-navidrome.example.com" : "https://your-hifi-api.example.com"}
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: 12,
-                      border: glassStyle.border,
-                      background: "rgba(255,255,255,0.06)",
-                      color: primaryText,
-                      fontSize: 13
-                    }}
-                  />
-                  {customServer.type === "subsonic" && (
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <input
-                        value={customServer.username}
-                        onChange={(e) => setCustomServer((prev) => ({ ...prev, username: e.target.value }))}
-                        placeholder="Username"
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: 12,
-                          border: glassStyle.border,
-                          background: "rgba(255,255,255,0.06)",
-                          color: primaryText,
-                          fontSize: 13
-                        }}
-                      />
-                      <input
-                        type="password"
-                        value={customServer.password}
-                        onChange={(e) => setCustomServer((prev) => ({ ...prev, password: e.target.value }))}
-                        placeholder="Password"
-                        style={{
-                          padding: "10px 12px",
-                          borderRadius: 12,
-                          border: glassStyle.border,
-                          background: "rgba(255,255,255,0.06)",
-                          color: primaryText,
-                          fontSize: 13
-                        }}
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <button
-                  onClick={() => {
-                    try {
-                      localStorage.setItem("nikaa.customServer", JSON.stringify(customServer));
-                      setServerSavedMsg("Saved! Searches will now use your server.");
-                      setTimeout(() => setServerSavedMsg(null), 3000);
-                    } catch {}
-                  }}
-                  style={{
-                    padding: "9px 16px",
-                    borderRadius: 12,
-                    border: "none",
-                    background: accentColor,
-                    color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    cursor: "pointer"
-                  }}
-                >
-                  Save Server
-                </button>
-                {serverSavedMsg && <span style={{ fontSize: 12, color: accentColor }}>{serverSavedMsg}</span>}
-              </div>
             </div>
           </div>
         )}

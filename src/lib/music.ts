@@ -5,7 +5,7 @@ export interface Track {
   album?: string;
   duration: number;
   artwork: string;
-  source: "jiosaavn" | "monochrome" | "subsonic";
+  source: "jiosaavn" | "monochrome" | "subsonic" | "neva";
   quality?: string;
 }
 
@@ -395,6 +395,146 @@ export function resolveSubsonicStream(cfg: CustomServerConfig, trackId: string):
     id: cleanId
   });
   return `${cleanBase}/rest/stream.view?${params.toString()}`;
+}
+
+// Neva (YouTube Music InnerTube: WEB_REMIX search + VISIONOS / ANDROID_VR player)
+let cachedVisitorData: string | null = null;
+
+export async function searchNevaYTMusic(query: string, limit = 10): Promise<Track[]> {
+  try {
+    const res = await fetch("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://music.youtube.com",
+        Referer: "https://music.youtube.com/"
+      },
+      body: JSON.stringify({
+        context: {
+          client: { clientName: "WEB_REMIX", clientVersion: "1.20241127.01.00", hl: "en", gl: "US" }
+        },
+        query,
+        params: "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
+      })
+    });
+    if (!res.ok) return [];
+    const root = await res.json();
+    if (root?.responseContext?.visitorData) {
+      cachedVisitorData = String(root.responseContext.visitorData);
+    }
+
+    const tracks: Track[] = [];
+    const seen = new Set<string>();
+
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+        return;
+      }
+      const obj = node as Record<string, unknown>;
+      const r = obj.musicResponsiveListItemRenderer as Record<string, unknown> | undefined;
+      if (r) {
+        const videoId =
+          ((r.playlistItemData as Record<string, unknown>)?.videoId as string) ||
+          (((r.navigationEndpoint as Record<string, unknown>)?.watchEndpoint as Record<string, unknown>)?.videoId as string);
+        if (videoId && !seen.has(videoId)) {
+          seen.add(videoId);
+          const cols = (r.flexColumns as Record<string, unknown>[]) || [];
+          const getRuns = (col?: Record<string, unknown>) =>
+            (((col?.musicResponsiveListItemFlexColumnRenderer as Record<string, unknown>)?.text as Record<string, unknown>)?.runs as Record<string, unknown>[])?.map((x) => String(x.text || "")) || [];
+          const title = getRuns(cols[0]).join("") || "Unknown";
+          const sub = getRuns(cols[1]);
+          const artist = sub.find((s) => !s.includes("•") && !s.includes(":") && s.trim().length > 0) || "YouTube Music";
+          const thumbs = ((((r.thumbnail as Record<string, unknown>)?.musicThumbnailRenderer as Record<string, unknown>)?.thumbnail as Record<string, unknown>)?.thumbnails as Record<string, unknown>[]) || [];
+          const art = String(thumbs[thumbs.length - 1]?.url || "")
+            .replace("w60-h60", "w544-h544")
+            .replace("w120-h120", "w544-h544");
+          tracks.push({
+            id: `nv:${videoId}`,
+            title,
+            artist,
+            duration: 210,
+            artwork: art,
+            source: "neva",
+            quality: "Neva AAC"
+          });
+        }
+        return;
+      }
+      for (const val of Object.values(obj)) walk(val);
+    };
+
+    walk(root);
+    return tracks.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function resolveNevaStream(trackId: string): Promise<string | null> {
+  const videoId = trackId.startsWith("nv:") ? trackId.slice(3) : trackId;
+  const clients = [
+    {
+      name: "VISIONOS",
+      id: "101",
+      version: "1.02",
+      ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+      extra: { deviceMake: "Apple", deviceModel: "RealityDevice17,1", osName: "visionOS", osVersion: "26.5.23O471" }
+    },
+    {
+      name: "ANDROID_VR",
+      id: "28",
+      version: "1.65.10",
+      ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+      extra: { deviceMake: "Oculus", deviceModel: "Quest 3", androidSdkVersion: 32, osName: "Android", osVersion: "12L" }
+    }
+  ];
+
+  for (const c of clients) {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "User-Agent": c.ua,
+        "X-YouTube-Client-Name": c.id,
+        "X-YouTube-Client-Version": c.version
+      };
+      const clientObj: Record<string, unknown> = {
+        clientName: c.name,
+        clientVersion: c.version,
+        hl: "en",
+        gl: "US",
+        ...c.extra
+      };
+      if (cachedVisitorData) {
+        clientObj.visitorData = cachedVisitorData;
+        headers["X-Goog-Visitor-Id"] = cachedVisitorData;
+      }
+      const res = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          context: { client: clientObj },
+          videoId,
+          contentCheckOk: true,
+          racyCheckOk: true
+        })
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const sd = data?.streamingData;
+      if (!sd) continue;
+      if (typeof sd.hlsManifestUrl === "string") return sd.hlsManifestUrl;
+      const formats = Array.isArray(sd.formats) ? sd.formats : [];
+      if (formats[0]?.url) return String(formats[0].url);
+      const adaptive = Array.isArray(sd.adaptiveFormats) ? sd.adaptiveFormats : [];
+      const mp4 = adaptive.find((f: Record<string, unknown>) => String(f.mimeType || "").startsWith("audio/mp4") && f.url);
+      if (mp4?.url) return String(mp4.url);
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 export function deduplicateTracks(tracks: Track[]): Track[] {
