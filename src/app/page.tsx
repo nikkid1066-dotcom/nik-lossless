@@ -69,7 +69,13 @@ const MOOD_PRESETS = [
   { id: "velvet", name: "Rose Velvet", emoji: "🌹", bg: "#280B1C", accent: "#F472B6" }
 ];
 
-const MOOD_CHIPS = ["Energize", "Chill", "Focus", "Workout", "Late Night", "Party"];
+const MOOD_CHIPS = ["Tollywood", "Telugu Hits", "Mass Beats", "Melody", "Chill", "Workout"];
+const TOLLYWOOD_PLAYLISTS = [
+  { title: "Tollywood Top 50", subtitle: "Trending Telugu Hits", query: "Tollywood Telugu hit songs 2026" },
+  { title: "Telugu Mass Beats", subtitle: "High Energy & Folk", query: "Telugu mass folk songs" },
+  { title: "Telugu Love & Melody", subtitle: "Romantic & Chill", query: "Telugu romantic melody songs" },
+  { title: "Thaman & DSP Hits", subtitle: "Blockbuster Soundtracks", query: "Thaman Devi Sri Prasad Telugu hits" }
+];
 
 const EQ_BANDS = ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"];
 const EQ_PRESETS: Record<string, number[]> = {
@@ -100,7 +106,7 @@ export default function NikLosslessObsidianPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const [tab, setTab] = useState<"home" | "explore" | "library" | "settings">("home");
-  const [selectedMoodChip, setSelectedMoodChip] = useState("Energize");
+  const [selectedMoodChip, setSelectedMoodChip] = useState("Tollywood");
   const [quickPicks, setQuickPicks] = useState<Track[]>([]);
   const [trending, setTrending] = useState<Track[]>([]);
   const [loadingFeed, setLoadingFeed] = useState(false);
@@ -212,9 +218,11 @@ export default function NikLosslessObsidianPage() {
   async function loadMoodFeed(mood: string) {
     setLoadingFeed(true);
     try {
+      const q1 = mood === "Tollywood" ? "Tollywood Telugu latest hit songs" : `Telugu ${mood} songs`;
+      const q2 = mood === "Tollywood" ? "Telugu trending mass melody songs 2026" : `Tollywood ${mood} hits`;
       const [picksRes, trendRes] = await Promise.all([
-        fetch(`/api/search?q=${encodeURIComponent(`${mood} hits`)}`),
-        fetch(`/api/search?q=${encodeURIComponent(`top ${mood} songs 2026`)}`)
+        fetch(`/api/search?q=${encodeURIComponent(q1)}`),
+        fetch(`/api/search?q=${encodeURIComponent(q2)}`)
       ]);
       const picksData = await picksRes.json();
       const trendData = await trendRes.json();
@@ -516,6 +524,58 @@ export default function NikLosslessObsidianPage() {
                 );
               })}
             </div>
+
+            <section>
+              <h2 style={{ fontSize: 19, fontWeight: 700, marginBottom: 12 }}>Tollywood Playlists</h2>
+              <div style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 6 }}>
+                {TOLLYWOOD_PLAYLISTS.map((pl) => (
+                  <button
+                    key={pl.title}
+                    onClick={async () => {
+                      setLoadingFeed(true);
+                      try {
+                        const res = await fetch(`/api/search?q=${encodeURIComponent(pl.query)}`);
+                        const data = await res.json();
+                        const list: Track[] = data.tracks || [];
+                        setQuickPicks(list);
+                        if (list[0]) playTrack(list[0], list);
+                      } finally {
+                        setLoadingFeed(false);
+                      }
+                    }}
+                    style={{
+                      ...glassStyle,
+                      borderRadius: 20,
+                      padding: 12,
+                      width: 162,
+                      flexShrink: 0,
+                      textAlign: "left",
+                      color: primaryText,
+                      cursor: "pointer"
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: 82,
+                        borderRadius: 14,
+                        background: `linear-gradient(135deg, ${accentColor}88, rgba(255,255,255,0.08))`,
+                        display: "grid",
+                        placeItems: "center",
+                        marginBottom: 8
+                      }}
+                    >
+                      <ListMusic size={24} />
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {pl.title}
+                    </div>
+                    <div style={{ fontSize: 11, color: secondaryText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {pl.subtitle}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
 
             {recentTracks.length > 0 && (
               <section>
