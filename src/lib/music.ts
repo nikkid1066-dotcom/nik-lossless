@@ -1,4 +1,11 @@
-export type AudioQualityTier = "atmos" | "max" | "hires" | "cd" | "standard" | "saver";
+export type AudioQualityTier =
+  | "flac24"
+  | "flac16"
+  | "obsidian_atmos"
+  | "true_atmos"
+  | "opus160"
+  | "opus96"
+  | "opus48";
 
 export interface StreamResolution {
   url: string;
@@ -122,7 +129,7 @@ export async function searchLastWave(query: string, limit = 15): Promise<Track[]
 
 export async function resolveLastWaveStream(
   videoId: string,
-  quality: AudioQualityTier = "max"
+  quality: AudioQualityTier = "flac24"
 ): Promise<StreamResolution | null> {
   const vd = await ensureVisitorData();
   const clients = [
@@ -150,12 +157,13 @@ export async function resolveLastWaveStream(
   ];
 
   const qualityLabelMap: Record<AudioQualityTier, string> = {
-    atmos: "ATMOS",
-    max: "24/192kHz",
-    hires: "24/96kHz",
-    cd: "16/44.1kHz",
-    standard: "320kbps",
-    saver: "96kbps"
+    flac24: "FLAC 24 Bits",
+    flac16: "FLAC 16 Bits",
+    obsidian_atmos: "Obsidian Dolby Atmos",
+    true_atmos: "True Dolby Atmos",
+    opus160: "OPUS 160 kbps",
+    opus96: "OPUS 96 kbps",
+    opus48: "OPUS 48 kbps"
   };
 
   for (const c of clients) {
@@ -207,7 +215,7 @@ export async function resolveLastWaveStream(
         .sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
           const ba = Number(a.bitrate) || 0;
           const bb = Number(b.bitrate) || 0;
-          return quality === "saver" ? ba - bb : bb - ba;
+          return quality === "opus48" || quality === "opus96" ? ba - bb : bb - ba;
         });
 
       if (adaptive[0]?.url) {
@@ -328,7 +336,7 @@ function decryptFallbackURL(encryptedBase64: string, quality: AudioQualityTier):
     const pad = out[out.length - 1];
     const unpadded = pad >= 1 && pad <= 8 ? out.subarray(0, out.length - pad) : out;
     const decrypted = Buffer.from(unpadded).toString("utf8");
-    return decrypted.replace("_96.mp4", quality === "saver" ? "_96.mp4" : "_320.mp4");
+    return decrypted.replace("_96.mp4", quality === "opus48" || quality === "opus96" ? "_96.mp4" : "_320.mp4");
   } catch {
     return null;
   }
@@ -359,7 +367,13 @@ export async function resolveStreamFallback(
     if (song?.encrypted_media_url) {
       const url = decryptFallbackURL(song.encrypted_media_url, quality);
       if (url) {
-        return { url, qualityLabel: quality === "saver" ? "96kbps" : "320kbps" };
+        const fallbackLabel =
+          quality === "opus48"
+            ? "OPUS 48 kbps"
+            : quality === "opus96"
+              ? "OPUS 96 kbps"
+              : "320 kbps AAC";
+        return { url, qualityLabel: fallbackLabel };
       }
     }
   } catch {

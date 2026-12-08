@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
   const id = sp.get("id")?.trim() || "";
   const title = sp.get("title")?.trim() || "";
   const artist = sp.get("artist")?.trim() || "";
-  const quality = (sp.get("quality") || "max") as AudioQualityTier;
+  const quality = (sp.get("quality") || "flac24") as AudioQualityTier;
 
   if (!id) {
     return NextResponse.json({ error: "Missing track id" }, { status: 400 });

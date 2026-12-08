@@ -3,13 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
+  FileText,
   Heart,
   Home,
   ListMusic,
-  Music2,
+  MessageSquareText,
+  MoreVertical,
   Palette,
   Pause,
   Play,
+  Plus,
   Repeat,
   Repeat1,
   Search,
@@ -18,6 +21,7 @@ import {
   SkipForward,
   Sliders,
   Sparkles,
+  User,
   X
 } from "lucide-react";
 
@@ -28,7 +32,6 @@ interface Track {
   album?: string;
   duration: number;
   artwork: string;
-  quality?: string;
 }
 
 interface LyricLine {
@@ -36,9 +39,28 @@ interface LyricLine {
   text: string;
 }
 
+type AudioQualityTier =
+  | "flac24"
+  | "flac16"
+  | "obsidian_atmos"
+  | "true_atmos"
+  | "opus160"
+  | "opus96"
+  | "opus48";
+
+const OBSIDIAN_QUALITIES: { id: AudioQualityTier; title: string; shortLabel: string }[] = [
+  { id: "flac24", title: "Lossless FLAC 24 Bits", shortLabel: "FLAC 24 Bits" },
+  { id: "flac16", title: "Lossless FLAC 16 Bits", shortLabel: "FLAC 16 Bits" },
+  { id: "obsidian_atmos", title: "Obsidian Dolby Atmos", shortLabel: "Obsidian Atmos" },
+  { id: "true_atmos", title: "True Dolby Atmos", shortLabel: "True Atmos" },
+  { id: "opus160", title: "OPUS 160 kbps", shortLabel: "OPUS 160 kbps" },
+  { id: "opus96", title: "OPUS 96 kbps", shortLabel: "OPUS 96 kbps" },
+  { id: "opus48", title: "OPUS 48 kbps", shortLabel: "OPUS 48 kbps" }
+];
+
 const MOOD_PRESETS = [
+  { id: "obsidian", name: "Obsidian", emoji: "🖤", bg: "#0B0B0E", accent: "#FFFFFF" },
   { id: "midnight", name: "Midnight", emoji: "🌑", bg: "#09090D", accent: "#7C5CFF" },
-  { id: "monochrome", name: "Monochrome", emoji: "⬜", bg: "#000000", accent: "#FFFFFF" },
   { id: "ocean", name: "Calm Ocean", emoji: "🌊", bg: "#071E2E", accent: "#38BDF8" },
   { id: "sunset", name: "Warm Sunset", emoji: "🌅", bg: "#2A0F14", accent: "#FB7185" },
   { id: "forest", name: "Forest Zen", emoji: "🌿", bg: "#0A1F16", accent: "#34D399" },
@@ -48,59 +70,6 @@ const MOOD_PRESETS = [
 ];
 
 const MOOD_CHIPS = ["Energize", "Chill", "Focus", "Workout", "Late Night", "Party"];
-
-type AudioQualityTier = "atmos" | "max" | "hires" | "cd" | "standard" | "saver";
-
-const QUALITY_TIERS: {
-  id: AudioQualityTier;
-  title: string;
-  badge: string;
-  subtitle: string;
-  shortLabel: string;
-}[] = [
-  {
-    id: "atmos",
-    title: "Dolby Atmos",
-    badge: "ATMOS",
-    subtitle: "Spatial Immersive Audio • Master Audio",
-    shortLabel: "ATMOS"
-  },
-  {
-    id: "max",
-    title: "Max Quality",
-    badge: "24-BIT / 192k",
-    subtitle: "Up to 24-bit / 192 kHz • Lossless Studio FLAC",
-    shortLabel: "24/192kHz"
-  },
-  {
-    id: "hires",
-    title: "Hi-Res Audio",
-    badge: "24-BIT / 96k",
-    subtitle: "24-bit / 96 kHz • Lossless Studio FLAC",
-    shortLabel: "24/96kHz"
-  },
-  {
-    id: "cd",
-    title: "CD Lossless",
-    badge: "16-BIT / 44.1k",
-    subtitle: "16-bit / 44.1 kHz • Lossless CD FLAC",
-    shortLabel: "16/44.1kHz"
-  },
-  {
-    id: "standard",
-    title: "Standard Quality",
-    badge: "320 kbps",
-    subtitle: "320 kbps • MP3 / AAC",
-    shortLabel: "320kbps"
-  },
-  {
-    id: "saver",
-    title: "Data Saver",
-    badge: "96 kbps",
-    subtitle: "96 kbps • High Efficiency AAC",
-    shortLabel: "96kbps"
-  }
-];
 
 const EQ_BANDS = ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"];
 const EQ_PRESETS: Record<string, number[]> = {
@@ -121,16 +90,16 @@ function getLuminance(hex: string): number {
 }
 
 function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  if (!Number.isFinite(sec) || sec < 0) return "00:00";
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
-export default function NikListenPage() {
+export default function NikLosslessObsidianPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [tab, setTab] = useState<"home" | "explore" | "library" | "mood">("home");
+  const [tab, setTab] = useState<"home" | "explore" | "library" | "settings">("home");
   const [selectedMoodChip, setSelectedMoodChip] = useState("Energize");
   const [quickPicks, setQuickPicks] = useState<Track[]>([]);
   const [trending, setTrending] = useState<Track[]>([]);
@@ -156,20 +125,26 @@ export default function NikListenPage() {
 
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [nowPlayingPanel, setNowPlayingPanel] = useState<"art" | "lyrics" | "queue" | "eq">("art");
-  const [qualitySheetOpen, setQualitySheetOpen] = useState(false);
-  const [streamingQuality, setStreamingQuality] = useState<AudioQualityTier>("max");
-  const [activeQualityLabel, setActiveQualityLabel] = useState("24/192kHz");
+  const [qualityModalOpen, setQualityModalOpen] = useState(false);
+  const [streamingQuality, setStreamingQuality] = useState<AudioQualityTier>("flac24");
+  const [activeQualityLabel, setActiveQualityLabel] = useState("FLAC 24 Bits");
+
+  // Obsidian Settings
+  const [obsidianLyricsGlow, setObsidianLyricsGlow] = useState(true);
+  const [overlapDuration, setOverlapDuration] = useState(5);
+  const [visualTransitions, setVisualTransitions] = useState(true);
+
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [eqPreset, setEqPreset] = useState("Flat");
   const [eqGains, setEqGains] = useState<number[]>(EQ_PRESETS.Flat);
 
   // Mood Studio Theme State
-  const [bgColor, setBgColor] = useState("#09090D");
-  const [accentColor, setAccentColor] = useState("#7C5CFF");
-  const [glowIntensity, setGlowIntensity] = useState(0.45);
+  const [bgColor, setBgColor] = useState("#0B0B0E");
+  const [accentColor, setAccentColor] = useState("#FFFFFF");
+  const [glowIntensity, setGlowIntensity] = useState(0.35);
   const [glassOpacity, setGlassOpacity] = useState(0.14);
-  const [hexInput, setHexInput] = useState("#09090D");
+  const [hexInput, setHexInput] = useState("#0B0B0E");
 
   useEffect(() => {
     try {
@@ -179,7 +154,8 @@ export default function NikListenPage() {
       const savedGlass = localStorage.getItem("nikaa.glass");
       const savedLiked = localStorage.getItem("nikaa.liked");
       const savedRecent = localStorage.getItem("nikaa.recent");
-      const savedQuality = localStorage.getItem("nikaa.quality") as AudioQualityTier | null;
+      const savedQuality = localStorage.getItem("nikaa.obsidianQuality") as AudioQualityTier | null;
+      const savedOverlap = localStorage.getItem("nikaa.overlap");
       if (savedBg) {
         setBgColor(savedBg);
         setHexInput(savedBg);
@@ -189,7 +165,11 @@ export default function NikListenPage() {
       if (savedGlass) setGlassOpacity(Number(savedGlass));
       if (savedLiked) setLikedTracks(JSON.parse(savedLiked));
       if (savedRecent) setRecentTracks(JSON.parse(savedRecent));
-      if (savedQuality) setStreamingQuality(savedQuality);
+      if (savedQuality && OBSIDIAN_QUALITIES.some((q) => q.id === savedQuality)) {
+        setStreamingQuality(savedQuality);
+        setActiveQualityLabel(OBSIDIAN_QUALITIES.find((q) => q.id === savedQuality)!.shortLabel);
+      }
+      if (savedOverlap) setOverlapDuration(Number(savedOverlap));
     } catch {
       // ignore storage errors
     }
@@ -201,22 +181,23 @@ export default function NikListenPage() {
       localStorage.setItem("nikaa.accent", accentColor);
       localStorage.setItem("nikaa.glow", String(glowIntensity));
       localStorage.setItem("nikaa.glass", String(glassOpacity));
+      localStorage.setItem("nikaa.overlap", String(overlapDuration));
     } catch {
       // ignore
     }
-  }, [bgColor, accentColor, glowIntensity, glassOpacity]);
+  }, [bgColor, accentColor, glowIntensity, glassOpacity, overlapDuration]);
 
   const isLight = useMemo(() => getLuminance(bgColor) > 0.58, [bgColor]);
   const primaryText = isLight ? "rgba(12,12,18,0.92)" : "#FFFFFF";
-  const secondaryText = isLight ? "rgba(12,12,18,0.62)" : "rgba(255,255,255,0.66)";
+  const secondaryText = isLight ? "rgba(12,12,18,0.62)" : "rgba(255,255,255,0.62)";
   const glassStyle: React.CSSProperties = {
     background: isLight
-      ? `rgba(255, 255, 255, ${Math.max(0.38, glassOpacity + 0.25)})`
-      : `rgba(255, 255, 255, ${glassOpacity})`,
-    backdropFilter: "blur(26px) saturate(160%)",
-    WebkitBackdropFilter: "blur(26px) saturate(160%)",
-    border: isLight ? "1px solid rgba(0,0,0,0.1)" : "1px solid rgba(255,255,255,0.16)",
-    boxShadow: "0 14px 36px rgba(0,0,0,0.26)"
+      ? `rgba(255, 255, 255, ${Math.max(0.45, glassOpacity + 0.25)})`
+      : `rgba(34, 34, 40, ${Math.min(0.85, glassOpacity + 0.45)})`,
+    backdropFilter: "blur(28px) saturate(160%)",
+    WebkitBackdropFilter: "blur(28px) saturate(160%)",
+    border: isLight ? "1px solid rgba(0,0,0,0.1)" : "1px solid rgba(255,255,255,0.12)",
+    boxShadow: "0 16px 40px rgba(0,0,0,0.38)"
   };
 
   useEffect(() => {
@@ -251,9 +232,7 @@ export default function NikListenPage() {
     if (!searchQuery.trim()) return;
     setSearching(true);
     try {
-      const res = await fetch(
-        `/api/search?q=${encodeURIComponent(searchQuery)}`
-      );
+      const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
       const data = await res.json();
       setSearchResults(data.tracks || []);
     } finally {
@@ -272,8 +251,8 @@ export default function NikListenPage() {
     }
 
     const qTier = qualityOverride ?? streamingQuality;
-    const tierObj = QUALITY_TIERS.find((t) => t.id === qTier);
-    setActiveQualityLabel(tierObj?.shortLabel || "320kbps");
+    const tierObj = OBSIDIAN_QUALITIES.find((t) => t.id === qTier);
+    setActiveQualityLabel(tierObj?.shortLabel || "FLAC 24 Bits");
 
     setCurrentTrack(track);
     setDuration(track.duration);
@@ -384,6 +363,8 @@ export default function NikListenPage() {
     return idx;
   }, [lyrics, currentTime]);
 
+  const remainingTime = Math.max(0, duration - currentTime);
+
   return (
     <div
       style={{
@@ -392,11 +373,11 @@ export default function NikListenPage() {
         color: primaryText,
         position: "relative",
         overflowX: "hidden",
-        transition: "background-color 0.35s ease, color 0.25s ease",
+        transition: visualTransitions ? "background-color 0.35s ease, color 0.25s ease" : "none",
         ["--accent" as string]: accentColor
       }}
     >
-      {/* Liquid Glass Ambient Blobs */}
+      {/* Ambient Obsidian / Mood Glow */}
       <div
         style={{
           position: "fixed",
@@ -409,32 +390,18 @@ export default function NikListenPage() {
         <div
           style={{
             position: "absolute",
-            width: 480,
-            height: 480,
+            width: 460,
+            height: 460,
             borderRadius: "50%",
             background: accentColor,
-            opacity: glowIntensity * 0.45,
-            filter: "blur(120px)",
+            opacity: glowIntensity * 0.28,
+            filter: "blur(130px)",
             top: -120,
             left: -100
           }}
         />
-        <div
-          style={{
-            position: "absolute",
-            width: 420,
-            height: 420,
-            borderRadius: "50%",
-            background: accentColor,
-            opacity: glowIntensity * 0.3,
-            filter: "blur(130px)",
-            bottom: -80,
-            right: -80
-          }}
-        />
       </div>
 
-      {/* Hidden HTML5 Audio Element */}
       <audio
         ref={audioRef}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
@@ -455,17 +422,15 @@ export default function NikListenPage() {
         }}
       />
 
-      {/* Main Content */}
       <main
         style={{
           position: "relative",
           zIndex: 1,
-          maxWidth: 960,
+          maxWidth: 880,
           margin: "0 auto",
-          padding: "20px 18px 180px"
+          padding: "20px 18px 140px"
         }}
       >
-        {/* Top Header */}
         <header
           style={{
             display: "flex",
@@ -475,45 +440,37 @@ export default function NikListenPage() {
           }}
         >
           <div>
-            <div style={{ fontSize: 13, color: secondaryText, fontWeight: 500 }}>
-              nik listen • LastWave Liquid Glass
+            <div style={{ fontSize: 12, color: secondaryText, fontWeight: 600, letterSpacing: 1 }}>
+              NIK-LOSSLESS • OBSIDIAN ENGINE
             </div>
-            <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: -0.6 }}>
+            <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, letterSpacing: -0.5 }}>
               nikAA
             </h1>
           </div>
 
           <button
-            onClick={() => setTab("mood")}
+            onClick={() => setQualityModalOpen(true)}
             style={{
               ...glassStyle,
               color: primaryText,
               borderRadius: 999,
-              padding: "9px 16px",
+              padding: "8px 14px",
               display: "flex",
               alignItems: "center",
               gap: 8,
               cursor: "pointer",
               fontWeight: 600,
-              fontSize: 14
+              fontSize: 13
             }}
           >
-            <span
-              style={{
-                width: 16,
-                height: 16,
-                borderRadius: "50%",
-                background: bgColor,
-                border: `2px solid ${accentColor}`
-              }}
-            />
-            Mood
+            <Sparkles size={14} />
+            <span>{OBSIDIAN_QUALITIES.find((q) => q.id === streamingQuality)?.shortLabel}</span>
           </button>
         </header>
 
         {/* HOME TAB */}
         {tab === "home" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4 }}>
               {MOOD_CHIPS.map((chip) => {
                 const active = chip === selectedMoodChip;
@@ -522,13 +479,13 @@ export default function NikListenPage() {
                     key={chip}
                     onClick={() => setSelectedMoodChip(chip)}
                     style={{
-                      padding: "9px 16px",
+                      padding: "8px 16px",
                       borderRadius: 999,
                       border: active ? "none" : glassStyle.border,
                       background: active ? accentColor : glassStyle.background,
                       color: active ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
                       fontWeight: 600,
-                      fontSize: 14,
+                      fontSize: 13,
                       cursor: "pointer",
                       whiteSpace: "nowrap"
                     }}
@@ -541,46 +498,29 @@ export default function NikListenPage() {
 
             {recentTracks.length > 0 && (
               <section>
-                <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 12 }}>Listen Again</h2>
+                <h2 style={{ fontSize: 19, fontWeight: 700, marginBottom: 12 }}>Recently Played</h2>
                 <div style={{ display: "flex", gap: 14, overflowX: "auto", paddingBottom: 6 }}>
                   {recentTracks.slice(0, 10).map((track) => (
                     <div
                       key={track.id}
                       onClick={() => playTrack(track, recentTracks)}
-                      style={{ width: 136, flexShrink: 0, cursor: "pointer" }}
+                      style={{ width: 132, flexShrink: 0, cursor: "pointer" }}
                     >
                       <img
-                        src={track.artwork || "/placeholder.png"}
+                        src={track.artwork}
                         alt={track.title}
                         style={{
-                          width: 136,
-                          height: 136,
+                          width: 132,
+                          height: 132,
                           borderRadius: 16,
                           objectFit: "cover",
                           background: "rgba(255,255,255,0.08)"
                         }}
                       />
-                      <div
-                        style={{
-                          marginTop: 8,
-                          fontWeight: 600,
-                          fontSize: 14,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis"
-                        }}
-                      >
+                      <div style={{ marginTop: 8, fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {track.title}
                       </div>
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: secondaryText,
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis"
-                        }}
-                      >
+                      <div style={{ fontSize: 12, color: secondaryText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {track.artist}
                       </div>
                     </div>
@@ -591,10 +531,10 @@ export default function NikListenPage() {
 
             <section>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-                <h2 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Quick Picks</h2>
-                {loadingFeed && <span style={{ fontSize: 12, color: accentColor }}>Loading...</span>}
+                <h2 style={{ fontSize: 19, fontWeight: 700, margin: 0 }}>Quick Picks</h2>
+                {loadingFeed && <span style={{ fontSize: 12, color: secondaryText }}>Loading...</span>}
               </div>
-              <div style={{ ...glassStyle, borderRadius: 24, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ ...glassStyle, borderRadius: 22, padding: 10, display: "flex", flexDirection: "column", gap: 4 }}>
                 {quickPicks.slice(0, 8).map((track) => (
                   <TrackRow
                     key={track.id}
@@ -612,57 +552,23 @@ export default function NikListenPage() {
             </section>
 
             <section>
-              <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 12 }}>Trending For Your Mood</h2>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
-                  gap: 14
-                }}
-              >
+              <h2 style={{ fontSize: 19, fontWeight: 700, marginBottom: 12 }}>Trending</h2>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(156px, 1fr))", gap: 14 }}>
                 {trending.slice(0, 8).map((track) => (
                   <div
                     key={track.id}
                     onClick={() => playTrack(track, trending)}
-                    style={{
-                      ...glassStyle,
-                      borderRadius: 20,
-                      padding: 10,
-                      cursor: "pointer"
-                    }}
+                    style={{ ...glassStyle, borderRadius: 20, padding: 10, cursor: "pointer" }}
                   >
                     <img
                       src={track.artwork}
                       alt={track.title}
-                      style={{
-                        width: "100%",
-                        aspectRatio: "1/1",
-                        borderRadius: 14,
-                        objectFit: "cover",
-                        background: "rgba(255,255,255,0.08)"
-                      }}
+                      style={{ width: "100%", aspectRatio: "1/1", borderRadius: 14, objectFit: "cover" }}
                     />
-                    <div
-                      style={{
-                        marginTop: 8,
-                        fontWeight: 600,
-                        fontSize: 14,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis"
-                      }}
-                    >
+                    <div style={{ marginTop: 8, fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {track.title}
                     </div>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: secondaryText,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis"
-                      }}
-                    >
+                    <div style={{ fontSize: 12, color: secondaryText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {track.artist}
                     </div>
                   </div>
@@ -677,28 +583,14 @@ export default function NikListenPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <form
               onSubmit={runSearch}
-              style={{
-                ...glassStyle,
-                borderRadius: 18,
-                padding: "10px 14px",
-                display: "flex",
-                alignItems: "center",
-                gap: 10
-              }}
+              style={{ ...glassStyle, borderRadius: 18, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10 }}
             >
               <Search size={18} color={secondaryText} />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search songs, artists, albums..."
-                style={{
-                  flex: 1,
-                  background: "transparent",
-                  border: "none",
-                  outline: "none",
-                  color: primaryText,
-                  fontSize: 15
-                }}
+                style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: primaryText, fontSize: 15 }}
               />
               <button
                 type="submit"
@@ -719,7 +611,7 @@ export default function NikListenPage() {
             {searching ? (
               <div style={{ padding: 40, textAlign: "center", color: secondaryText }}>Searching...</div>
             ) : searchResults.length > 0 ? (
-              <div style={{ ...glassStyle, borderRadius: 24, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ ...glassStyle, borderRadius: 22, padding: 10, display: "flex", flexDirection: "column", gap: 4 }}>
                 {searchResults.map((track) => (
                   <TrackRow
                     key={track.id}
@@ -735,8 +627,8 @@ export default function NikListenPage() {
                 ))}
               </div>
             ) : (
-              <div style={{ ...glassStyle, borderRadius: 24, padding: 30, textAlign: "center", color: secondaryText }}>
-                Search any track to stream on nikAA.
+              <div style={{ ...glassStyle, borderRadius: 22, padding: 30, textAlign: "center", color: secondaryText }}>
+                Search any track to play on nik-lossless.
               </div>
             )}
           </div>
@@ -746,10 +638,10 @@ export default function NikListenPage() {
         {tab === "library" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <h2 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Liked Songs ({likedTracks.length})</h2>
-            <div style={{ ...glassStyle, borderRadius: 24, padding: 12 }}>
+            <div style={{ ...glassStyle, borderRadius: 22, padding: 10 }}>
               {likedTracks.length === 0 ? (
                 <div style={{ padding: 24, textAlign: "center", color: secondaryText }}>
-                  Tap the heart on any song in nikAA to save it here.
+                  Tap + or Heart on any song to save it here.
                 </div>
               ) : (
                 likedTracks.map((track) => (
@@ -770,19 +662,92 @@ export default function NikListenPage() {
           </div>
         )}
 
-        {/* MOOD STUDIO TAB */}
-        {tab === "mood" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-            <div>
-              <h2 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Mood Studio</h2>
-              <p style={{ margin: "4px 0 0", color: secondaryText, fontSize: 14 }}>
-                Change nikAA&apos;s background color to any color as per your mood.
-              </p>
+        {/* SETTINGS & MOOD TAB (Obsidian Style) */}
+        {tab === "settings" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1.2, color: secondaryText }}>
+              APP SETTINGS
             </div>
 
-            <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ ...glassStyle, borderRadius: 24, padding: 16, display: "flex", flexDirection: "column", gap: 16 }}>
+              {/* Audio Quality Row */}
+              <button
+                onClick={() => setQualityModalOpen(true)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: primaryText,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  cursor: "pointer",
+                  padding: 0,
+                  textAlign: "left"
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>Audio Quality</div>
+                  <div style={{ fontSize: 12, color: secondaryText }}>
+                    {OBSIDIAN_QUALITIES.find((q) => q.id === streamingQuality)?.title}
+                  </div>
+                </div>
+                <span style={{ fontSize: 12, padding: "5px 10px", borderRadius: 999, background: "rgba(255,255,255,0.1)" }}>
+                  Change
+                </span>
+              </button>
+
+              {/* Obsidian Lyrics Toggle */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontWeight: 600 }}>Background Color (Any Color)</span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>Obsidian Lyrics</div>
+                  <div style={{ fontSize: 12, color: secondaryText }}>Premium rain and glow effects</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={obsidianLyricsGlow}
+                  onChange={(e) => setObsidianLyricsGlow(e.target.checked)}
+                  style={{ width: 20, height: 20 }}
+                />
+              </div>
+
+              {/* Overlap Duration */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontWeight: 700, fontSize: 15 }}>Overlap Duration</span>
+                  <span style={{ fontSize: 12, padding: "3px 10px", borderRadius: 999, background: "rgba(255,255,255,0.1)" }}>
+                    {overlapDuration}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={12}
+                  step={1}
+                  value={overlapDuration}
+                  onChange={(e) => setOverlapDuration(Number(e.target.value))}
+                />
+              </div>
+
+              {/* Visual Transitions */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>Visual Transitions</div>
+                  <div style={{ fontSize: 12, color: secondaryText }}>Animated cover flow, lyrics glide</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={visualTransitions}
+                  onChange={(e) => setVisualTransitions(e.target.checked)}
+                  style={{ width: 20, height: 20 }}
+                />
+              </div>
+            </div>
+
+            {/* Mood Studio */}
+            <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>Mood Background Color</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontSize: 14 }}>Custom Background</span>
                 <input
                   type="color"
                   value={bgColor}
@@ -790,28 +755,17 @@ export default function NikListenPage() {
                     setBgColor(e.target.value);
                     setHexInput(e.target.value.toUpperCase());
                   }}
-                  style={{ width: 48, height: 34, border: "none", background: "transparent", cursor: "pointer" }}
+                  style={{ width: 46, height: 32, border: "none", background: "transparent", cursor: "pointer" }}
                 />
               </div>
-
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontWeight: 600 }}>Accent / Glow Color</span>
-                <input
-                  type="color"
-                  value={accentColor}
-                  onChange={(e) => setAccentColor(e.target.value)}
-                  style={{ width: 48, height: 34, border: "none", background: "transparent", cursor: "pointer" }}
-                />
-              </div>
-
-              <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ display: "flex", gap: 8 }}>
                 <input
                   value={hexInput}
                   onChange={(e) => setHexInput(e.target.value)}
-                  placeholder="#09090D"
+                  placeholder="#0B0B0E"
                   style={{
                     flex: 1,
-                    padding: "10px 12px",
+                    padding: "8px 12px",
                     borderRadius: 12,
                     border: glassStyle.border,
                     background: "rgba(255,255,255,0.06)",
@@ -821,12 +775,10 @@ export default function NikListenPage() {
                 />
                 <button
                   onClick={() => {
-                    if (/^#[0-9A-Fa-f]{6}$/.test(hexInput.trim())) {
-                      setBgColor(hexInput.trim());
-                    }
+                    if (/^#[0-9A-Fa-f]{6}$/.test(hexInput.trim())) setBgColor(hexInput.trim());
                   }}
                   style={{
-                    padding: "10px 18px",
+                    padding: "8px 16px",
                     borderRadius: 12,
                     border: "none",
                     background: accentColor,
@@ -838,251 +790,154 @@ export default function NikListenPage() {
                   Apply
                 </button>
               </div>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
-                gap: 12
-              }}
-            >
-              {MOOD_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => {
-                    setBgColor(p.bg);
-                    setAccentColor(p.accent);
-                    setHexInput(p.bg);
-                  }}
-                  style={{
-                    ...glassStyle,
-                    borderRadius: 18,
-                    padding: 12,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    color: primaryText,
-                    cursor: "pointer",
-                    textAlign: "left"
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: "50%",
-                      background: p.bg,
-                      border: `2.5px solid ${p.accent}`,
-                      flexShrink: 0
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 }}>
+                {MOOD_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      setBgColor(p.bg);
+                      setAccentColor(p.accent);
+                      setHexInput(p.bg);
                     }}
-                  />
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>
-                      {p.emoji} {p.name}
-                    </div>
-                    <div style={{ fontSize: 11, color: secondaryText, fontFamily: "monospace" }}>{p.bg}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <div style={{ ...glassStyle, borderRadius: 24, padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-                <span>Ambient Glow ({Math.round(glowIntensity * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={glowIntensity}
-                  onChange={(e) => setGlowIntensity(Number(e.target.value))}
-                />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-                <span>Glass Frost ({Math.round(glassOpacity * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0.05}
-                  max={0.45}
-                  step={0.02}
-                  value={glassOpacity}
-                  onChange={(e) => setGlassOpacity(Number(e.target.value))}
-                />
-              </label>
+                    style={{
+                      padding: 10,
+                      borderRadius: 14,
+                      border: glassStyle.border,
+                      background: "rgba(255,255,255,0.05)",
+                      color: primaryText,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer"
+                    }}
+                  >
+                    <span style={{ width: 18, height: 18, borderRadius: "50%", background: p.bg, border: `2px solid ${p.accent}` }} />
+                    <span>{p.emoji} {p.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
       </main>
 
-      {/* Bottom Floating Dock: Error + MiniPlayer + Tab Bar */}
+      {/* Error Toast */}
+      {errorMsg && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 92,
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: "calc(100% - 28px)",
+            maxWidth: 520,
+            zIndex: 30,
+            ...glassStyle,
+            borderRadius: 16,
+            padding: "10px 14px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            fontSize: 13
+          }}
+        >
+          <span>⚠️ {errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} style={{ background: "transparent", border: "none", color: primaryText, cursor: "pointer" }}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* Obsidian Floating Pill Nav + Circular Album Art Bubble */}
       <div
         style={{
           position: "fixed",
-          bottom: 12,
+          bottom: 16,
           left: "50%",
           transform: "translateX(-50%)",
-          width: "calc(100% - 24px)",
-          maxWidth: 680,
-          zIndex: 20,
+          width: "calc(100% - 28px)",
+          maxWidth: 460,
+          zIndex: 25,
           display: "flex",
-          flexDirection: "column",
-          gap: 10
+          alignItems: "center",
+          gap: 12
         }}
       >
-        {errorMsg && (
-          <div
-            style={{
-              ...glassStyle,
-              borderRadius: 16,
-              padding: "10px 14px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              fontSize: 13
-            }}
-          >
-            <span>⚠️ {errorMsg}</span>
-            <button
-              onClick={() => setErrorMsg(null)}
-              style={{ background: "transparent", border: "none", color: primaryText, cursor: "pointer" }}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
-
-        {currentTrack && (
-          <div
-            onClick={() => setNowPlayingOpen(true)}
-            style={{
-              ...glassStyle,
-              borderRadius: 20,
-              overflow: "hidden",
-              cursor: "pointer"
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px" }}>
-              <img
-                src={currentTrack.artwork}
-                alt={currentTrack.title}
-                style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover" }}
-              />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontWeight: 600,
-                    fontSize: 14,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis"
-                  }}
-                >
-                  {currentTrack.title}
-                </div>
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: secondaryText,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis"
-                  }}
-                >
-                  {currentTrack.artist} • {activeQualityLabel}
-                </div>
-              </div>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  togglePlayPause();
-                }}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: primaryText,
-                  cursor: "pointer",
-                  padding: 6
-                }}
-              >
-                {isBuffering ? <Sparkles size={20} /> : isPlaying ? <Pause size={20} /> : <Play size={20} />}
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  playNext();
-                }}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: primaryText,
-                  cursor: "pointer",
-                  padding: 6
-                }}
-              >
-                <SkipForward size={20} />
-              </button>
-            </div>
-            <div style={{ height: 3, background: "rgba(255,255,255,0.08)" }}>
-              <div
-                style={{
-                  height: "100%",
-                  width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%`,
-                  background: accentColor
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Floating Tab Bar */}
         <nav
           style={{
             ...glassStyle,
-            borderRadius: 26,
-            padding: "6px 10px",
+            flex: 1,
+            borderRadius: 999,
+            padding: "6px 8px",
             display: "grid",
             gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 6
+            gap: 4
           }}
         >
           {(
             [
-              { id: "home", label: "Home", Icon: Home },
-              { id: "explore", label: "Explore", Icon: Search },
-              { id: "library", label: "Library", Icon: ListMusic },
-              { id: "mood", label: "Mood", Icon: Palette }
+              { id: "home", Icon: Home },
+              { id: "explore", Icon: Search },
+              { id: "library", Icon: FileText },
+              { id: "settings", Icon: User }
             ] as const
-          ).map(({ id, label, Icon }) => {
+          ).map(({ id, Icon }) => {
             const active = tab === id;
             return (
               <button
                 key={id}
                 onClick={() => setTab(id)}
                 style={{
-                  background: active ? `${accentColor}28` : "transparent",
+                  height: 46,
+                  borderRadius: 999,
                   border: "none",
-                  borderRadius: 18,
-                  padding: "8px 4px",
-                  color: active ? accentColor : secondaryText,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 11,
-                  fontWeight: 600,
+                  background: active ? "rgba(255,255,255,0.14)" : "transparent",
+                  color: active ? primaryText : secondaryText,
+                  display: "grid",
+                  placeItems: "center",
                   cursor: "pointer"
                 }}
               >
-                <Icon size={18} />
-                <span>{label}</span>
+                <Icon size={20} />
               </button>
             );
           })}
         </nav>
+
+        <button
+          onClick={() => {
+            if (currentTrack) setNowPlayingOpen(true);
+            else if (quickPicks[0]) playTrack(quickPicks[0], quickPicks);
+          }}
+          style={{
+            ...glassStyle,
+            width: 58,
+            height: 58,
+            borderRadius: "50%",
+            padding: 3,
+            cursor: "pointer",
+            flexShrink: 0,
+            overflow: "hidden",
+            display: "grid",
+            placeItems: "center"
+          }}
+          title={currentTrack ? `Now Playing: ${currentTrack.title}` : "Open Player"}
+        >
+          {currentTrack?.artwork ? (
+            <img
+              src={currentTrack.artwork}
+              alt={currentTrack.title}
+              style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
+            />
+          ) : (
+            <Palette size={22} color={primaryText} />
+          )}
+        </button>
       </div>
 
-      {/* Fullscreen Now Playing Modal */}
+      {/* Obsidian Full-Bleed Now Playing Screen */}
       {nowPlayingOpen && currentTrack && (
         <div
           style={{
@@ -1092,162 +947,182 @@ export default function NikListenPage() {
             backgroundColor: bgColor,
             display: "flex",
             flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "20px 24px 28px",
             overflowY: "auto"
           }}
         >
-          <div style={{ width: "100%", maxWidth: 460, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <button
-              onClick={() => setNowPlayingOpen(false)}
-              style={{ ...glassStyle, borderRadius: 999, width: 40, height: 40, color: primaryText, cursor: "pointer", display: "grid", placeItems: "center" }}
-            >
-              <ChevronDown size={20} />
-            </button>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.4, color: secondaryText }}>
-                PLAYING ON nikAA
+          {/* Full-bleed Top Artwork with Bottom Fade */}
+          <div style={{ position: "relative", width: "100%", maxWidth: 480, margin: "0 auto", flexShrink: 0 }}>
+            {nowPlayingPanel === "art" ? (
+              <div style={{ position: "relative", width: "100%", aspectRatio: "1/1" }}>
+                <img
+                  src={currentTrack.artwork}
+                  alt={currentTrack.title}
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background: `linear-gradient(to bottom, rgba(0,0,0,0.25) 0%, transparent 35%, ${bgColor} 100%)`
+                  }}
+                />
               </div>
-              <div style={{ fontSize: 12, color: accentColor }}>{activeQualityLabel}</div>
-            </div>
-            <button
-              onClick={() => {
-                setNowPlayingOpen(false);
-                setTab("mood");
-              }}
-              style={{ ...glassStyle, borderRadius: 999, width: 40, height: 40, color: accentColor, cursor: "pointer", display: "grid", placeItems: "center" }}
-            >
-              <Palette size={18} />
-            </button>
-          </div>
-
-          <div style={{ width: "100%", maxWidth: 460, margin: "16px 0" }}>
-            {nowPlayingPanel === "art" && (
-              <img
-                src={currentTrack.artwork}
-                alt={currentTrack.title}
-                style={{
-                  width: "100%",
-                  aspectRatio: "1/1",
-                  borderRadius: 28,
-                  objectFit: "cover",
-                  boxShadow: `0 24px 60px ${accentColor}55`
-                }}
-              />
-            )}
-
-            {nowPlayingPanel === "lyrics" && (
-              <div style={{ ...glassStyle, borderRadius: 24, padding: 20, height: 340, overflowY: "auto" }}>
-                {loadingLyrics ? (
-                  <div style={{ color: secondaryText, textAlign: "center", paddingTop: 120 }}>Fetching synced lyrics...</div>
-                ) : lyrics.length === 0 ? (
-                  <div style={{ color: secondaryText, textAlign: "center", paddingTop: 120 }}>No synced lyrics found for this track.</div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {lyrics.map((l, i) => (
-                      <div
-                        key={`${l.timestamp}-${i}`}
-                        onClick={() => {
-                          if (audioRef.current) audioRef.current.currentTime = l.timestamp;
-                        }}
-                        style={{
-                          fontSize: i === activeLyricIndex ? 21 : 16,
-                          fontWeight: i === activeLyricIndex ? 700 : 500,
-                          color: i === activeLyricIndex ? primaryText : secondaryText,
-                          cursor: "pointer"
-                        }}
-                      >
-                        {l.text}
+            ) : (
+              <div style={{ padding: "64px 20px 16px" }}>
+                {nowPlayingPanel === "lyrics" && (
+                  <div
+                    style={{
+                      ...glassStyle,
+                      borderRadius: 24,
+                      padding: 20,
+                      height: 330,
+                      overflowY: "auto",
+                      boxShadow: obsidianLyricsGlow ? `0 0 40px ${accentColor}33` : undefined
+                    }}
+                  >
+                    {loadingLyrics ? (
+                      <div style={{ color: secondaryText, textAlign: "center", paddingTop: 120 }}>Fetching lyrics...</div>
+                    ) : lyrics.length === 0 ? (
+                      <div style={{ color: secondaryText, textAlign: "center", paddingTop: 120 }}>No synced lyrics found.</div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                        {lyrics.map((l, i) => (
+                          <div
+                            key={`${l.timestamp}-${i}`}
+                            onClick={() => {
+                              if (audioRef.current) audioRef.current.currentTime = l.timestamp;
+                            }}
+                            style={{
+                              fontSize: i === activeLyricIndex ? 22 : 16,
+                              fontWeight: i === activeLyricIndex ? 800 : 500,
+                              color: i === activeLyricIndex ? primaryText : secondaryText,
+                              textShadow: obsidianLyricsGlow && i === activeLyricIndex ? `0 0 18px ${accentColor}` : "none",
+                              cursor: "pointer"
+                            }}
+                          >
+                            {l.text}
+                          </div>
+                        ))}
                       </div>
+                    )}
+                  </div>
+                )}
+
+                {nowPlayingPanel === "queue" && (
+                  <div style={{ ...glassStyle, borderRadius: 24, padding: 14, height: 330, overflowY: "auto" }}>
+                    {queue.map((t, i) => (
+                      <TrackRow
+                        key={`${t.id}-${i}`}
+                        track={t}
+                        active={i === currentIndex}
+                        liked={isLiked(t)}
+                        accent={accentColor}
+                        primaryText={primaryText}
+                        secondaryText={secondaryText}
+                        onPlay={() => playTrack(t, queue)}
+                        onToggleLike={() => toggleLike(t)}
+                      />
                     ))}
+                  </div>
+                )}
+
+                {nowPlayingPanel === "eq" && (
+                  <div style={{ ...glassStyle, borderRadius: 24, padding: 16, height: 330, overflowY: "auto" }}>
+                    <div style={{ display: "flex", gap: 8, overflowX: "auto", marginBottom: 14 }}>
+                      {Object.keys(EQ_PRESETS).map((name) => (
+                        <button
+                          key={name}
+                          onClick={() => {
+                            setEqPreset(name);
+                            setEqGains(EQ_PRESETS[name]);
+                          }}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: 999,
+                            border: "none",
+                            background: eqPreset === name ? accentColor : "rgba(255,255,255,0.1)",
+                            color: eqPreset === name ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            whiteSpace: "nowrap",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10 }}>
+                      {EQ_BANDS.map((freq, idx) => (
+                        <div key={freq} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                          <span style={{ fontSize: 11, color: secondaryText }}>{eqGains[idx]}dB</span>
+                          <input
+                            type="range"
+                            min={-12}
+                            max={12}
+                            step={0.5}
+                            value={eqGains[idx]}
+                            onChange={(e) => {
+                              const next = [...eqGains];
+                              next[idx] = Number(e.target.value);
+                              setEqGains(next);
+                            }}
+                            style={{ width: "100%" }}
+                          />
+                          <span style={{ fontSize: 11, fontWeight: 600 }}>{freq}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
             )}
 
-            {nowPlayingPanel === "queue" && (
-              <div style={{ ...glassStyle, borderRadius: 24, padding: 14, height: 340, overflowY: "auto" }}>
-                {queue.map((t, i) => (
-                  <TrackRow
-                    key={`${t.id}-${i}`}
-                    track={t}
-                    active={i === currentIndex}
-                    liked={isLiked(t)}
-                    accent={accentColor}
-                    primaryText={primaryText}
-                    secondaryText={secondaryText}
-                    onPlay={() => playTrack(t, queue)}
-                    onToggleLike={() => toggleLike(t)}
-                  />
-                ))}
-              </div>
-            )}
-
-            {nowPlayingPanel === "eq" && (
-              <div style={{ ...glassStyle, borderRadius: 24, padding: 16, height: 340, overflowY: "auto" }}>
-                <div style={{ display: "flex", gap: 8, overflowX: "auto", marginBottom: 14 }}>
-                  {Object.keys(EQ_PRESETS).map((name) => (
-                    <button
-                      key={name}
-                      onClick={() => {
-                        setEqPreset(name);
-                        setEqGains(EQ_PRESETS[name]);
-                      }}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: 999,
-                        border: "none",
-                        background: eqPreset === name ? accentColor : "rgba(255,255,255,0.1)",
-                        color: eqPreset === name ? (getLuminance(accentColor) > 0.65 ? "#000" : "#FFF") : primaryText,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        whiteSpace: "nowrap",
-                        cursor: "pointer"
-                      }}
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10 }}>
-                  {EQ_BANDS.map((freq, idx) => (
-                    <div key={freq} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                      <span style={{ fontSize: 11, color: secondaryText }}>{eqGains[idx]}dB</span>
-                      <input
-                        type="range"
-                        min={-12}
-                        max={12}
-                        step={0.5}
-                        value={eqGains[idx]}
-                        onChange={(e) => {
-                          const next = [...eqGains];
-                          next[idx] = Number(e.target.value);
-                          setEqGains(next);
-                        }}
-                        style={{ width: "100%" }}
-                      />
-                      <span style={{ fontSize: 11, fontWeight: 600 }}>{freq}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Floating Close Button */}
+            <button
+              onClick={() => setNowPlayingOpen(false)}
+              style={{
+                position: "absolute",
+                top: 16,
+                left: 16,
+                ...glassStyle,
+                width: 38,
+                height: 38,
+                borderRadius: "50%",
+                color: primaryText,
+                display: "grid",
+                placeItems: "center",
+                cursor: "pointer"
+              }}
+            >
+              <ChevronDown size={20} />
+            </button>
           </div>
 
-          <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", gap: 14 }}>
+          {/* Bottom Controls */}
+          <div style={{ width: "100%", maxWidth: 480, margin: "0 auto", padding: "8px 24px 28px", display: "flex", flexDirection: "column", gap: 18 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 22, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <div style={{ fontSize: 24, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   {currentTrack.title}
                 </div>
-                <div style={{ fontSize: 14, color: secondaryText }}>{currentTrack.artist}</div>
+                <div style={{ fontSize: 15, color: secondaryText, marginTop: 2 }}>{currentTrack.artist}</div>
               </div>
               <button
-                onClick={() => toggleLike(currentTrack)}
-                style={{ background: "transparent", border: "none", color: isLiked(currentTrack) ? accentColor : primaryText, cursor: "pointer" }}
+                onClick={() => setQualityModalOpen(true)}
+                style={{
+                  ...glassStyle,
+                  width: 40,
+                  height: 40,
+                  borderRadius: "50%",
+                  color: primaryText,
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                  flexShrink: 0
+                }}
               >
-                <Heart size={24} fill={isLiked(currentTrack) ? accentColor : "none"} />
+                <MoreVertical size={18} />
               </button>
             </div>
 
@@ -1264,301 +1139,182 @@ export default function NikListenPage() {
                 }}
                 style={{ width: "100%" }}
               />
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: secondaryText }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: secondaryText, marginTop: 4 }}>
                 <span>{formatTime(currentTime)}</span>
-                <span>{formatTime(duration)}</span>
+                <button
+                  onClick={() => setQualityModalOpen(true)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: primaryText,
+                    fontWeight: 700,
+                    fontSize: 12,
+                    cursor: "pointer"
+                  }}
+                >
+                  {activeQualityLabel}
+                </button>
+                <span>-{formatTime(remainingTime)}</span>
               </div>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-              <button
-                onClick={playPrev}
-                style={{
-                  ...glassStyle,
-                  width: 54,
-                  height: 54,
-                  borderRadius: "50%",
-                  color: primaryText,
-                  display: "grid",
-                  placeItems: "center",
-                  cursor: "pointer"
-                }}
-              >
-                <SkipBack size={22} />
+            {/* Play / Pause Circular White Button + Prev / Next */}
+            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 36 }}>
+              <button onClick={playPrev} style={{ background: "transparent", border: "none", color: primaryText, cursor: "pointer" }}>
+                <SkipBack size={30} fill={primaryText} />
               </button>
               <button
                 onClick={togglePlayPause}
                 style={{
-                  flex: 1,
-                  height: 60,
-                  borderRadius: 999,
-                  border: "none",
-                  background: "rgba(255,255,255,0.16)",
-                  color: primaryText,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 10,
-                  fontSize: 17,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  boxShadow: `0 10px 30px ${accentColor}44`
-                }}
-              >
-                {isPlaying ? <Pause size={22} /> : <Play size={22} />}
-                <span>{isPlaying ? "Pause" : "Play"}</span>
-              </button>
-              <button
-                onClick={playNext}
-                style={{
-                  ...glassStyle,
-                  width: 54,
-                  height: 54,
+                  width: 72,
+                  height: 72,
                   borderRadius: "50%",
-                  color: primaryText,
+                  border: "none",
+                  background: "#FFFFFF",
+                  color: "#0B0B0E",
                   display: "grid",
                   placeItems: "center",
-                  cursor: "pointer"
+                  cursor: "pointer",
+                  boxShadow: "0 12px 32px rgba(0,0,0,0.45)"
                 }}
               >
-                <SkipForward size={22} />
+                {isPlaying ? <Pause size={30} fill="#0B0B0E" /> : <Play size={30} fill="#0B0B0E" />}
+              </button>
+              <button onClick={playNext} style={{ background: "transparent", border: "none", color: primaryText, cursor: "pointer" }}>
+                <SkipForward size={30} fill={primaryText} />
               </button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr 1fr", gap: 10, alignItems: "center" }}>
+            {/* Bottom 4 Icons: Lyrics, +, Queue, EQ */}
+            <div style={{ display: "flex", justifyContent: "space-around", alignItems: "center", paddingTop: 6 }}>
               <button
-                onClick={() => setIsShuffle(!isShuffle)}
-                style={{
-                  ...glassStyle,
-                  height: 44,
-                  borderRadius: 999,
-                  color: isShuffle ? accentColor : primaryText,
-                  display: "grid",
-                  placeItems: "center",
-                  cursor: "pointer"
-                }}
+                onClick={() => setNowPlayingPanel(nowPlayingPanel === "lyrics" ? "art" : "lyrics")}
+                style={{ background: "transparent", border: "none", color: nowPlayingPanel === "lyrics" ? accentColor : secondaryText, cursor: "pointer" }}
               >
-                <Shuffle size={18} />
+                <MessageSquareText size={20} />
               </button>
               <button
-                onClick={() => setQualitySheetOpen(true)}
-                style={{
-                  ...glassStyle,
-                  height: 44,
-                  borderRadius: 999,
-                  color: primaryText,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: "pointer"
-                }}
+                onClick={() => toggleLike(currentTrack)}
+                style={{ background: "transparent", border: "none", color: isLiked(currentTrack) ? accentColor : secondaryText, cursor: "pointer" }}
               >
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 800,
-                    padding: "2px 5px",
-                    borderRadius: 4,
-                    background: primaryText,
-                    color: bgColor
-                  }}
-                >
-                  HQ
-                </span>
-                <span>{activeQualityLabel}</span>
+                {isLiked(currentTrack) ? <Heart size={20} fill={accentColor} /> : <Plus size={22} />}
               </button>
               <button
-                onClick={() => setRepeatMode(repeatMode === "off" ? "all" : repeatMode === "all" ? "one" : "off")}
-                style={{
-                  ...glassStyle,
-                  height: 44,
-                  borderRadius: 999,
-                  color: repeatMode === "off" ? primaryText : accentColor,
-                  display: "grid",
-                  placeItems: "center",
-                  cursor: "pointer"
-                }}
+                onClick={() => setNowPlayingPanel(nowPlayingPanel === "queue" ? "art" : "queue")}
+                style={{ background: "transparent", border: "none", color: nowPlayingPanel === "queue" ? accentColor : secondaryText, cursor: "pointer" }}
               >
-                {repeatMode === "one" ? <Repeat1 size={18} /> : <Repeat size={18} />}
+                <ListMusic size={20} />
               </button>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-              {(
-                [
-                  { id: "art", label: "Cover", Icon: Music2 },
-                  { id: "lyrics", label: "Lyrics", Icon: Sparkles },
-                  { id: "eq", label: "15-EQ", Icon: Sliders },
-                  { id: "queue", label: "Queue", Icon: ListMusic }
-                ] as const
-              ).map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  onClick={() => setNowPlayingPanel(id)}
-                  style={{
-                    ...glassStyle,
-                    borderRadius: 14,
-                    padding: "10px 6px",
-                    color: nowPlayingPanel === id ? accentColor : primaryText,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 6,
-                    cursor: "pointer"
-                  }}
-                >
-                  <Icon size={14} />
-                  {label}
-                </button>
-              ))}
+              <button
+                onClick={() => setNowPlayingPanel(nowPlayingPanel === "eq" ? "art" : "eq")}
+                style={{ background: "transparent", border: "none", color: nowPlayingPanel === "eq" ? accentColor : secondaryText, cursor: "pointer" }}
+              >
+                <Sliders size={20} />
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* LastWave-style Streaming Quality Sheet */}
-      {qualitySheetOpen && (
+      {/* Obsidian Audio Quality Dialog */}
+      {qualityModalOpen && (
         <div
-          onClick={() => setQualitySheetOpen(false)}
+          onClick={() => setQualityModalOpen(false)}
           style={{
             position: "fixed",
             inset: 0,
             zIndex: 70,
-            background: "rgba(0,0,0,0.68)",
-            backdropFilter: "blur(10px)",
-            display: "flex",
-            alignItems: "flex-end",
-            justifyContent: "center",
-            padding: 12
+            background: "rgba(0,0,0,0.72)",
+            backdropFilter: "blur(12px)",
+            display: "grid",
+            placeItems: "center",
+            padding: 18
           }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              ...glassStyle,
-              background: isLight ? "#F5F5F7" : "#151418",
+              background: "#26262A",
+              color: "#FFFFFF",
               borderRadius: 28,
               width: "100%",
-              maxWidth: 460,
-              maxHeight: "88vh",
-              overflowY: "auto",
-              padding: "18px 18px 24px",
+              maxWidth: 360,
+              padding: "22px 18px",
               display: "flex",
               flexDirection: "column",
-              gap: 12
+              gap: 8,
+              border: "1px solid rgba(255,255,255,0.12)",
+              boxShadow: "0 24px 64px rgba(0,0,0,0.6)"
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
-                  background: `${accentColor}26`,
-                  color: accentColor,
-                  display: "grid",
-                  placeItems: "center",
-                  fontWeight: 800,
-                  fontSize: 13
-                }}
-              >
-                HQ
-              </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 20, fontWeight: 800 }}>Streaming Quality</div>
-                <div style={{ fontSize: 12, color: secondaryText }}>
-                  Select preferred audio resolution &amp; bit depth
-                </div>
-              </div>
-              <button
-                onClick={() => setQualitySheetOpen(false)}
-                style={{ background: "transparent", border: "none", color: secondaryText, cursor: "pointer" }}
-              >
-                <X size={20} />
-              </button>
+            <div style={{ fontSize: 19, fontWeight: 800, textAlign: "center", marginBottom: 10 }}>
+              Audio Quality
             </div>
 
-            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: secondaryText }}>
-              Lossless streams provide bit-exact studio quality (FLAC/MP3). If your chosen quality is unavailable,
-              nikAA automatically streams the highest available tier above/below it.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {QUALITY_TIERS.map((tier) => {
-                const selected = streamingQuality === tier.id;
-                return (
-                  <button
-                    key={tier.id}
-                    onClick={() => {
-                      setStreamingQuality(tier.id);
-                      try {
-                        localStorage.setItem("nikaa.quality", tier.id);
-                      } catch {}
-                      setQualitySheetOpen(false);
-                      if (currentTrack) {
-                        playTrack(currentTrack, queue, tier.id);
-                      }
-                    }}
+            {OBSIDIAN_QUALITIES.map((q) => {
+              const selected = streamingQuality === q.id;
+              return (
+                <button
+                  key={q.id}
+                  onClick={() => {
+                    setStreamingQuality(q.id);
+                    setActiveQualityLabel(q.shortLabel);
+                    try {
+                      localStorage.setItem("nikaa.obsidianQuality", q.id);
+                    } catch {}
+                    setQualityModalOpen(false);
+                    if (currentTrack) {
+                      playTrack(currentTrack, queue, q.id);
+                    }
+                  }}
+                  style={{
+                    background: selected ? "rgba(255,255,255,0.14)" : "transparent",
+                    border: "none",
+                    borderRadius: 14,
+                    padding: "13px 14px",
+                    color: "#FFFFFF",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 14,
+                    cursor: "pointer",
+                    fontSize: 15,
+                    fontWeight: selected ? 700 : 500,
+                    textAlign: "left"
+                  }}
+                >
+                  <span
                     style={{
-                      textAlign: "left",
-                      padding: "14px 16px",
-                      borderRadius: 18,
-                      border: selected ? `1.5px solid ${accentColor}` : "1px solid rgba(255,255,255,0.08)",
-                      background: selected ? `${accentColor}24` : "rgba(255,255,255,0.05)",
-                      color: primaryText,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      cursor: "pointer"
+                      width: 20,
+                      height: 20,
+                      borderRadius: "50%",
+                      border: selected ? "2px solid #D0C9C0" : "2px solid rgba(255,255,255,0.45)",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0
                     }}
                   >
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontWeight: 700, fontSize: 16 }}>{tier.title}</span>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 700,
-                            padding: "2px 7px",
-                            borderRadius: 6,
-                            background: "rgba(255,255,255,0.12)",
-                            color: primaryText
-                          }}
-                        >
-                          {tier.badge}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12, color: secondaryText, marginTop: 4 }}>
-                        {tier.subtitle}
-                      </div>
-                    </div>
                     {selected && (
-                      <div
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: "50%",
-                          background: accentColor,
-                          color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
-                          display: "grid",
-                          placeItems: "center",
-                          fontWeight: 800,
-                          fontSize: 13,
-                          flexShrink: 0
-                        }}
-                      >
-                        ✓
-                      </div>
+                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#D0C9C0" }} />
                     )}
-                  </button>
-                );
-              })}
+                  </span>
+                  <span>{q.title}</span>
+                </button>
+              );
+            })}
+
+            <div style={{ display: "flex", justifyContent: "space-around", paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)", marginTop: 6 }}>
+              <button
+                onClick={() => setIsShuffle(!isShuffle)}
+                style={{ background: "transparent", border: "none", color: isShuffle ? "#D0C9C0" : "rgba(255,255,255,0.6)", display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}
+              >
+                <Shuffle size={15} /> Shuffle
+              </button>
+              <button
+                onClick={() => setRepeatMode(repeatMode === "off" ? "all" : repeatMode === "all" ? "one" : "off")}
+                style={{ background: "transparent", border: "none", color: repeatMode === "off" ? "rgba(255,255,255,0.6)" : "#D0C9C0", display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}
+              >
+                {repeatMode === "one" ? <Repeat1 size={15} /> : <Repeat size={15} />} Repeat ({repeatMode})
+              </button>
             </div>
           </div>
         </div>
@@ -1589,25 +1345,12 @@ function TrackRow({
   return (
     <div
       onClick={onPlay}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        padding: "8px 6px",
-        borderRadius: 14,
-        cursor: "pointer"
-      }}
+      style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 6px", borderRadius: 14, cursor: "pointer" }}
     >
       <img
         src={track.artwork}
         alt={track.title}
-        style={{
-          width: 48,
-          height: 48,
-          borderRadius: 10,
-          objectFit: "cover",
-          background: "rgba(255,255,255,0.08)"
-        }}
+        style={{ width: 48, height: 48, borderRadius: 10, objectFit: "cover", background: "rgba(255,255,255,0.08)" }}
       />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div
@@ -1622,15 +1365,7 @@ function TrackRow({
         >
           {track.title}
         </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: secondaryText,
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis"
-          }}
-        >
+        <div style={{ fontSize: 12, color: secondaryText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {track.artist} • {formatTime(track.duration)}
         </div>
       </div>
@@ -1639,13 +1374,7 @@ function TrackRow({
           e.stopPropagation();
           onToggleLike();
         }}
-        style={{
-          background: "transparent",
-          border: "none",
-          color: liked ? accent : secondaryText,
-          cursor: "pointer",
-          padding: 6
-        }}
+        style={{ background: "transparent", border: "none", color: liked ? accent : secondaryText, cursor: "pointer", padding: 6 }}
       >
         <Heart size={18} fill={liked ? accent : "none"} />
       </button>
