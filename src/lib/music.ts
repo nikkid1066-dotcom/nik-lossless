@@ -342,6 +342,53 @@ function decryptFallbackURL(encryptedBase64: string, quality: AudioQualityTier):
   }
 }
 
+export async function resolveLosslessAddon(
+  addonUrl: string,
+  title: string,
+  artist: string,
+  quality: AudioQualityTier
+): Promise<StreamResolution | null> {
+  const cleanBase = addonUrl.trim().replace(/\/+$/, "");
+  if (!cleanBase.startsWith("http")) return null;
+  const labelMap: Record<AudioQualityTier, string> = {
+    flac24: "FLAC 24 Bits",
+    flac16: "FLAC 16 Bits",
+    obsidian_atmos: "Obsidian Dolby Atmos",
+    true_atmos: "True Dolby Atmos",
+    opus160: "OPUS 160 kbps",
+    opus96: "OPUS 96 kbps",
+    opus48: "OPUS 48 kbps"
+  };
+
+  const q = encodeURIComponent(`${title} ${artist}`.trim());
+  const candidates = [
+    `${cleanBase}/api/stream?q=${q}&quality=${quality}`,
+    `${cleanBase}/stream?q=${q}&quality=${quality}`,
+    `${cleanBase}/search?q=${q}`
+  ];
+
+  for (const endpoint of candidates) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(endpoint, {
+        signal: controller.signal,
+        headers: { "User-Agent": "nikAA-LastWaveAddon/1.0" }
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const url = data?.url || data?.streamUrl || data?.data?.url || data?.results?.[0]?.url;
+      if (typeof url === "string" && url.startsWith("http")) {
+        return { url, qualityLabel: data?.qualityLabel || labelMap[quality] };
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export async function resolveStreamFallback(
   title: string,
   artist: string,

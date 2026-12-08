@@ -133,6 +133,9 @@ export default function NikLosslessObsidianPage() {
   const [obsidianLyricsGlow, setObsidianLyricsGlow] = useState(true);
   const [overlapDuration, setOverlapDuration] = useState(5);
   const [visualTransitions, setVisualTransitions] = useState(true);
+  const [losslessAddonUrl, setLosslessAddonUrl] = useState("");
+  const [addonSavedMsg, setAddonSavedMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
@@ -156,6 +159,8 @@ export default function NikLosslessObsidianPage() {
       const savedRecent = localStorage.getItem("nikaa.recent");
       const savedQuality = localStorage.getItem("nikaa.obsidianQuality") as AudioQualityTier | null;
       const savedOverlap = localStorage.getItem("nikaa.overlap");
+      const savedAddon = localStorage.getItem("nikaa.losslessAddonUrl");
+      if (savedAddon) setLosslessAddonUrl(savedAddon);
       if (savedBg) {
         setBgColor(savedBg);
         setHexInput(savedBg);
@@ -278,9 +283,25 @@ export default function NikLosslessObsidianPage() {
       .catch(() => {})
       .finally(() => setLoadingLyrics(false));
 
+    if (track.id.startsWith("local:")) {
+      const localUrl = (track as Track & { localUrl?: string }).localUrl;
+      if (localUrl && audioRef.current) {
+        setActiveQualityLabel("Local Lossless");
+        audioRef.current.src = localUrl;
+        audioRef.current.load();
+        await audioRef.current.play();
+        setIsPlaying(true);
+        setIsBuffering(false);
+        return;
+      }
+    }
+
     try {
+      const addonParam = losslessAddonUrl.trim()
+        ? `&addonUrl=${encodeURIComponent(losslessAddonUrl.trim())}`
+        : "";
       const res = await fetch(
-        `/api/stream?id=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&quality=${qTier}`
+        `/api/stream?id=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&quality=${qTier}${addonParam}`
       );
       const data = await res.json();
       if (!res.ok || !data.url) {
@@ -637,7 +658,43 @@ export default function NikLosslessObsidianPage() {
         {/* LIBRARY TAB */}
         {tab === "library" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <h2 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Liked Songs ({likedTracks.length})</h2>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Liked Songs ({likedTracks.length})</h2>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                style={{
+                  ...glassStyle,
+                  borderRadius: 999,
+                  padding: "8px 14px",
+                  color: primaryText,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                + Play Local FLAC
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="audio/*,.flac,.wav,.m4a,.mp3,.ogg"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const objectUrl = URL.createObjectURL(file);
+                  const localTrack = {
+                    id: `local:${Date.now()}`,
+                    title: file.name.replace(/\.[^/.]+$/, ""),
+                    artist: "Local Device File",
+                    duration: 210,
+                    artwork: "",
+                    localUrl: objectUrl
+                  } as Track & { localUrl: string };
+                  playTrack(localTrack, [localTrack, ...likedTracks]);
+                }}
+              />
+            </div>
             <div style={{ ...glassStyle, borderRadius: 22, padding: 10 }}>
               {likedTracks.length === 0 ? (
                 <div style={{ padding: 24, textAlign: "center", color: secondaryText }}>
@@ -740,6 +797,54 @@ export default function NikLosslessObsidianPage() {
                   onChange={(e) => setVisualTransitions(e.target.checked)}
                   style={{ width: 20, height: 20 }}
                 />
+              </div>
+
+              {/* LastWave Lossless Addon URL */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 6, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>LastWave Lossless Addon URL</div>
+                  <div style={{ fontSize: 12, color: secondaryText }}>
+                    Paste your personal Lossless Addon / ClashFLAC URL for 24-bit FLAC streaming.
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    value={losslessAddonUrl}
+                    onChange={(e) => setLosslessAddonUrl(e.target.value)}
+                    placeholder="https://your-lossless-addon.example.com"
+                    style={{
+                      flex: 1,
+                      padding: "9px 12px",
+                      borderRadius: 12,
+                      border: glassStyle.border,
+                      background: "rgba(255,255,255,0.06)",
+                      color: primaryText,
+                      fontSize: 13
+                    }}
+                  />
+                  <button
+                    onClick={() => {
+                      try {
+                        localStorage.setItem("nikaa.losslessAddonUrl", losslessAddonUrl.trim());
+                        setAddonSavedMsg("Saved!");
+                        setTimeout(() => setAddonSavedMsg(null), 2500);
+                      } catch {}
+                    }}
+                    style={{
+                      padding: "9px 16px",
+                      borderRadius: 12,
+                      border: "none",
+                      background: accentColor,
+                      color: getLuminance(accentColor) > 0.65 ? "#000" : "#FFF",
+                      fontWeight: 600,
+                      fontSize: 13,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
+                {addonSavedMsg && <span style={{ fontSize: 12, color: accentColor }}>{addonSavedMsg}</span>}
               </div>
             </div>
 
