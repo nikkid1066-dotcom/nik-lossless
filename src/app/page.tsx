@@ -301,7 +301,7 @@ export default function NikListenPage() {
 
     try {
       const res = await fetch(
-        `/api/stream?id=${encodeURIComponent(track.id)}&quality=${qTier}`
+        `/api/stream?id=${encodeURIComponent(track.id)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&quality=${qTier}`
       );
       const data = await res.json();
       if (!res.ok || !data.url) {
